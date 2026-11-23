@@ -31,7 +31,7 @@ const originalMetadata={
 const PAGE_EN_META={
   "/": ["Esotica Auto | Range Rover, Jaguar & Luxury Car Service","Specialist Range Rover, Land Rover and Jaguar maintenance, diagnostics, spare parts and luxury car care in New Cairo and Sheikh Zayed."],
   "/services": ["Luxury Car Maintenance Services | Esotica Auto","Maintenance, diagnostics, inspection, body and paint, spare parts and selected services for Range Rover, Jaguar and luxury vehicles."],
-  "/booking": ["Book a Car Service Appointment | Esotica Auto","Request a preferred service appointment, branch, date and time. The Esotica Auto team will contact you to confirm."],
+  "/booking": ["Book Center or Mobile Car Service | Esotica Auto","Request service at an Esotica Auto center or mobile service at home or work in Cairo and Giza. Our team will confirm the service and appointment."],
   "/parts": ["Luxury Car Spare Parts Enquiry | Esotica Auto","Send your vehicle details and VIN to enquire about the correct spare part, availability and price."],
   "/branches": ["Esotica Auto Service Center Locations","Find Esotica Auto service centers in New Cairo and Sheikh Zayed, with directions and working hours."],
   "/branches/fifth-settlement": ["Fifth Settlement Service Center | Esotica Auto","Range Rover, Jaguar and luxury car service at Esotica Auto Fifth Settlement."],
@@ -449,7 +449,10 @@ async function sendForm(form,url,msgEl){
     if(data.phone)data.phone=normalizeFormPhone(data.phone);
     if(data.year)data.year=normalizeFormDigits(data.year);
     Object.assign(data,{sourceType:currentLeadAttribution.type,sourceLabel:currentLeadAttribution.label,sourceId:currentLeadAttribution.id,sourcePage:currentLeadAttribution.page||location.pathname});
+    // Read the current campaign snapshot on every submit, including after reset.
+    Object.assign(data,window.esoticaCampaign?.getFields?.()||{});
     if(data.quantity)data.quantity=Number(data.quantity);
+    const bookingSnapshot=url==="/api/booking"?window.esoticaBooking?.capture?.(data):null;
     const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data),signal:controller.signal});
     const result=await response.json().catch(()=>null);
     if(!response.ok){
@@ -457,7 +460,10 @@ async function sendForm(form,url,msgEl){
       else{
         msg(msgEl,publicFormError(result,response.status,document.documentElement.lang),false);
         const field=result?.field&&form.elements[result.field];
-        if(field&&typeof field.focus==="function"){field.setAttribute("aria-invalid","true");field.focus()}
+        if(field&&typeof field.focus==="function"){
+          const optionalSection=field.closest?.("details");if(optionalSection)optionalSection.open=true;
+          field.setAttribute("aria-invalid","true");field.focus();
+        }
       }
       return;
     }
@@ -466,6 +472,7 @@ async function sendForm(form,url,msgEl){
     }
     const success=FORM_SUCCESS[url]||["تم استلام طلبك بنجاح.","Your request has been received successfully."];
     msg(msgEl,isArabic()?success[0]:success[1],true);
+    if(url==="/api/booking")window.esoticaBooking?.onSaved?.(result,data,bookingSnapshot);
     form.reset();
   }catch(error){
     const timedOut=error?.name==="AbortError";
@@ -983,6 +990,7 @@ function applyContactDetails(settings={}){
   const phone=formatPublicPhone(settings.contact_phone||ESOTICA_CONTACT_DEFAULTS.phone);
   const whatsappRaw=String(settings.whatsapp_number||ESOTICA_CONTACT_DEFAULTS.whatsapp).replace(/\D/g,"");
   const whatsapp=whatsappRaw.startsWith("0")?`20${whatsappRaw.slice(1)}`:whatsappRaw;
+  window.esoticaPublicWhatsAppNumber=whatsapp;
   const facebook=settings.facebook_url||ESOTICA_CONTACT_DEFAULTS.facebook;
   const instagram=settings.instagram_url||ESOTICA_CONTACT_DEFAULTS.instagram;
   const email=settings.contact_email||ESOTICA_CONTACT_DEFAULTS.email;
@@ -991,7 +999,9 @@ function applyContactDetails(settings={}){
   const whatsappText=isArabic()
     ?`مرحبًا فريق Esotica Auto،\nأرغب في الاستفسار عن خدماتكم.\n\nالاسم: \nالسيارة / الموديل: \nتفاصيل الاستفسار: \n\n—\nتم التواصل من خلال موقع Esotica Auto | ${whatsappPagesAr[pageName]||pageName}`
     :`Hello Esotica Auto team,\nI would like to enquire about your services.\n\nName: \nVehicle / model: \nEnquiry details: \n\n—\nSent from the Esotica Auto website | ${whatsappPagesEn[pageName]||pageName}`;
-  const whatsappUrl=whatsapp?`https://wa.me/${whatsapp}?text=${encodeURIComponent(whatsappText)}`:"";
+  const campaignSource=window.esoticaCampaign?.getWhatsappSource?.()||"";
+  const messageWithSource=campaignSource?`${whatsappText}\n${isArabic()?"مصدر التواصل":"Contact source"}: ${campaignSource}`:whatsappText;
+  const whatsappUrl=whatsapp?`https://wa.me/${whatsapp}?text=${encodeURIComponent(messageWithSource)}`:"";
 
   const footer=document.querySelector(".site-footer");
   if(footer){
@@ -1029,6 +1039,7 @@ function applyContactDetails(settings={}){
     a.innerHTML='<span class="wa-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 12.1 0C5.6 0 .3 5.3.3 11.8c0 2.1.5 4.1 1.6 5.9L0 24l6.5-1.7c1.7.9 3.6 1.4 5.6 1.4 6.5 0 11.8-5.3 11.8-11.8 0-3.2-1.2-6.1-3.4-8.4Z"/></svg></span><span>WhatsApp</span>';
     a.href=whatsappUrl;
   }
+  window.esoticaBooking?.refreshWhatsApp?.(whatsapp);
 }
 
 let publicEvents=[];

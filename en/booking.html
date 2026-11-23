@@ -5,23 +5,23 @@
   <script>document.documentElement.lang="en";document.documentElement.dir="ltr";document.documentElement.classList.remove("language-pending");</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Book a Car Service Appointment | Esotica Auto</title>
-  <meta name="description" content="Request a preferred service appointment, branch, date and time. The Esotica Auto team will contact you to confirm.">
+  <title>Book Center or Mobile Car Service | Esotica Auto</title>
+  <meta name="description" content="Request service at an Esotica Auto center or mobile service at home or work in Cairo and Giza. Our team will confirm the service and appointment.">
   <link rel="canonical" href="https://esoticaegypt.com/en/booking">
   <link rel="alternate" hreflang="ar-EG" href="https://esoticaegypt.com/booking">
   <link rel="alternate" hreflang="en" href="https://esoticaegypt.com/en/booking">
   <link rel="alternate" hreflang="x-default" href="https://esoticaegypt.com/booking">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Esotica Auto">
-  <meta property="og:title" content="Book a Car Service Appointment | Esotica Auto">
-  <meta property="og:description" content="Request a preferred service appointment, branch, date and time. The Esotica Auto team will contact you to confirm.">
+  <meta property="og:title" content="Book Center or Mobile Car Service | Esotica Auto">
+  <meta property="og:description" content="Request service at an Esotica Auto center or mobile service at home or work in Cairo and Giza. Our team will confirm the service and appointment.">
   <meta property="og:url" content="https://esoticaegypt.com/en/booking">
   <meta property="og:image" content="https://esoticaegypt.com/site/hero-video-poster.jpg">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="ar_EG">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Book a Car Service Appointment | Esotica Auto">
-  <meta name="twitter:description" content="Request a preferred service appointment, branch, date and time. The Esotica Auto team will contact you to confirm.">
+  <meta name="twitter:title" content="Book Center or Mobile Car Service | Esotica Auto">
+  <meta name="twitter:description" content="Request service at an Esotica Auto center or mobile service at home or work in Cairo and Giza. Our team will confirm the service and appointment.">
   <meta name="twitter:image" content="https://esoticaegypt.com/site/hero-video-poster.jpg">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <link rel="icon" href="/favicon.svg?v=20260930-1">
@@ -29,8 +29,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=20261114-1">
+  <link rel="stylesheet" href="/booking.css?v=20261123-1">
 </head>
-<body>
+<body class="page-booking booking-page">
 
 <header class="nav">
   <a class="brand" href="/en" aria-label="Esotica Auto">
@@ -48,34 +49,77 @@
   <a class="btn btn-gold nav-cta" href="/en/booking">Book Now</a>
 </header>
 <main>
-  <section class="inner-hero">
-    <div class="inner-hero-content"><p class="eyebrow">BOOK A SERVICE</p><h1>Book Your Service</h1><p>Choose your preferred location and date. Our team will contact you to confirm the appointment.</p></div>
+  <section class="inner-hero booking-hero">
+    <div class="inner-hero-content"><p class="eyebrow">ESOTICA AUTO SERVICE</p><h1>Book the right service for your car</h1><p>At our center or at your home. Leave your details and we will contact you to confirm the service and appointment.</p></div>
   </section>
-  <section class="section page-form-section">
-    <div class="split">
-      <div class="copy">
-        <p class="eyebrow">SERVICE BOOKING</p><h2>Request an Appointment</h2>
-        <p>Our specialist team reviews your vehicle and service details before confirming the appointment.</p>
-        <ul class="ticks"><li>Choose branch and service</li><li>Choose preferred date and time</li><li>Confirmation from our team</li></ul>
+  <section class="section page-form-section booking-section" aria-labelledby="bookingHeading">
+    <div class="booking-layout">
+      <div class="copy booking-intro">
+        <p class="eyebrow">BOOK YOUR SERVICE</p><h2 id="bookingHeading">Choose what works for you</h2>
+        <p>Book on our website or contact us on WhatsApp. Our team will review your request and arrange the next step with you.</p>
+        <ul class="booking-benefits"><li>Just the essentials to get started</li><li>Service at our center or at your location</li><li>Service and appointment confirmed by our team</li></ul>
       </div>
-      <form class="form glass" id="bookingForm">
-        <div class="form-trap" aria-hidden="true"><label>Leave this field empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
-        <div class="grid2">
-          <label>Name<input name="name" required maxlength="80" autocomplete="name"></label>
-          <label>Phone Number<input name="phone" type="tel" required maxlength="32" inputmode="tel" autocomplete="tel" dir="ltr" pattern="(?:\+|00)?[\s\(\)\.\-]*(?:[0-9٠-٩۰-۹][\s\(\)\.\-]*){7,15}"></label>
-          <label>Vehicle / Model<input name="carModel" required maxlength="80" autocomplete="off" placeholder="Range Rover Sport"></label>
-          <label>Model Year<input name="year" required maxlength="4" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" placeholder="2022"></label>
-          <label>Location<select name="branch" required><option value="">Choose a location</option><option value="فرع التجمع الخامس">Fifth Settlement Branch</option><option value="فرع التجمع الثالث">Third Settlement Branch</option><option value="الشيخ زايد">Sheikh Zayed</option></select></label>
-          <label>Service type<select name="serviceType" required><option value="">Choose service type</option><option value="maintenance">Scheduled maintenance</option><option value="diagnostics">Diagnostics and fault inspection</option><option value="inspection">Comprehensive inspection</option><option value="body-paint">Body and paint</option><option value="spare-parts">Spare parts</option><option value="warranty-insurance">Warranty or insurance</option><option value="mobile-service">Mobile service</option><option value="other">Other service</option></select></label>
-          <label>Preferred Date<input type="date" name="preferredDate" required></label>
-          <label>Preferred time<input type="time" name="preferredTime" min="10:00" max="18:00" step="1800" required></label>
+      <div class="booking-form-column">
+        <form class="form glass booking-form" id="bookingForm" method="post" action="/api/booking">
+          <noscript><style>#bookingForm button[type="submit"]{display:none}</style><p data-ar="فعّل JavaScript لاستخدام فورم الحجز، أو تواصل معانا من زر واتساب." data-en="Enable JavaScript to use the booking form, or contact us using the WhatsApp button.">Enable JavaScript to use the booking form, or contact us using the WhatsApp button.</p></noscript>
+          <div class="form-trap" aria-hidden="true"><label>Leave this field empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+          <fieldset class="booking-mode-fieldset">
+            <legend>Where would you like the service?</legend>
+            <div class="booking-mode-options">
+              <label class="booking-mode-choice" for="bookingModeCenter"><input id="bookingModeCenter" type="radio" name="bookingMode" value="center" checked><span><strong>At our center</strong><span>Choose your branch and service</span></span></label>
+              <label class="booking-mode-choice" for="bookingModeMobile"><input id="bookingModeMobile" type="radio" name="bookingMode" value="mobile"><span><strong>At your home or workplace</strong><span>Mobile Service in Cairo and Giza</span></span></label>
+            </div>
+          </fieldset>
+          <fieldset class="booking-fields">
+            <legend>Your contact and car details</legend>
+            <div class="grid2">
+              <label for="bookingName">Name<input id="bookingName" name="name" required maxlength="80" autocomplete="name"></label>
+              <label for="bookingPhone">Mobile number<input id="bookingPhone" name="phone" type="tel" required maxlength="32" inputmode="tel" autocomplete="tel" dir="ltr" pattern="(?:\+|00)?[\s\(\)\.\-]*(?:[0-9٠-٩۰-۹][\s\(\)\.\-]*){7,15}"></label>
+              <label class="span2" for="bookingCarBrand">Car brand<select id="bookingCarBrand" name="carBrand" required><option value="">Choose your car brand</option><option value="range-rover">Range Rover</option><option value="land-rover">Land Rover</option><option value="jaguar">Jaguar</option><option value="bmw">BMW</option><option value="mercedes-benz">Mercedes-Benz</option><option value="porsche">Porsche</option><option value="bentley">Bentley</option><option value="maserati">Maserati</option><option value="ferrari">Ferrari</option><option value="lamborghini">Lamborghini</option><option value="aston-martin">Aston Martin</option><option value="mclaren">McLaren</option><option value="rolls-royce">Rolls-Royce</option><option value="corvette">Chevrolet Corvette</option><option value="other">Other brand</option></select></label>
+            </div>
+          </fieldset>
+          <fieldset class="booking-fields" id="bookingCenterFields">
+            <legend>Service at our center</legend>
+            <div class="grid2">
+              <label for="bookingBranch">Location<select name="branch" id="bookingBranch" required><option value="">Choose a location</option><option value="فرع التجمع الخامس">Fifth Settlement Branch</option><option value="فرع التجمع الثالث">Third Settlement Branch</option><option value="الشيخ زايد">Sheikh Zayed</option></select></label>
+              <label for="bookingServiceType">Service type<select name="serviceType" id="bookingServiceType" required><option value="">Choose service type</option><option value="maintenance">Scheduled maintenance</option><option value="diagnostics">Diagnostics and fault inspection</option><option value="inspection">Comprehensive inspection</option><option value="body-paint">Body and paint</option><option value="spare-parts">Spare parts</option><option value="warranty-insurance">Warranty or insurance</option><option value="other">Other service</option></select></label>
+            </div>
+          </fieldset>
+          <fieldset class="booking-fields" id="bookingMobileFields" hidden disabled>
+            <legend>Mobile Service</legend>
+            <label for="bookingRegion">Service area<select id="bookingRegion" name="region" required><option value="">Choose your area</option><option value="new-cairo">New Cairo and the settlements</option><option value="cairo-other">Other areas in Cairo</option><option value="zayed-october">Sheikh Zayed and 6th of October</option><option value="giza-other">Other areas in Giza</option></select></label>
+            <p class="booking-help">We can come to your home or workplace in Cairo and Giza, after confirming the service suitable for your car and the appointment.</p>
+          </fieldset>
+          <details class="booking-options">
+            <summary>Extra details or a preferred appointment <span>Optional</span></summary>
+            <div class="booking-options-content">
+              <div class="grid2">
+                <label for="bookingVehicleModel">Model<input id="bookingVehicleModel" name="vehicleModel" maxlength="80" autocomplete="off" placeholder="Example: Range Rover Sport"></label>
+                <label for="bookingYear">Model Year<input id="bookingYear" name="year" maxlength="4" inputmode="numeric" pattern="[0-9٠-٩۰-۹]{4}" autocomplete="off" placeholder="2022"></label>
+                <label for="bookingPreferredDate">Preferred Date<input id="bookingPreferredDate" type="date" name="preferredDate"></label>
+                <label for="bookingPreferredTime">Preferred time<input id="bookingPreferredTime" type="time" name="preferredTime" min="10:00" max="18:00" step="1800"></label>
+              </div>
+              <label for="bookingDetails">Service Details<textarea id="bookingDetails" name="details" rows="3" maxlength="700" placeholder="Briefly describe the service or issue"></textarea></label>
+              <p class="booking-help">Your preferred time is a request, not a confirmed appointment. The Esotica team will contact you to confirm.</p>
+            </div>
+          </details>
+          <p class="form-privacy">By using this form, you agree that we may use your information to contact you about your request under our <a href="/en/privacy">Privacy Policy</a>.</p>
+          <div class="booking-actions">
+            <button class="btn btn-gold full" type="submit">Submit Booking Request</button>
+            <span class="booking-or">or</span>
+            <a class="btn btn-outline full" id="bookingWhatsapp" data-booking-whatsapp href="https://wa.me/201110444528" target="_blank" rel="noopener">Book on WhatsApp</a>
+          </div>
+          <p class="booking-help booking-whatsapp-note">We will prepare a message with the details you entered. Tap Send in WhatsApp to get in touch.</p>
+          <p class="form-msg" id="bookingMsg" role="status" aria-live="polite"></p>
+        </form>
+        <section class="glass booking-confirmation" id="bookingConfirmation" hidden aria-live="polite" aria-labelledby="bookingConfirmationHeading">
+          <p class="eyebrow">ESOTICA AUTO</p>
+          <h2 id="bookingConfirmationHeading">We have received your request</h2>
+          <p>The Esotica team will contact you to confirm the service details and arrange your appointment.</p>
+          <p id="bookingReference" class="booking-reference"></p>
+          <a class="btn btn-outline full" id="bookingFollowupWhatsapp" href="https://wa.me/201110444528" target="_blank" rel="noopener">Follow up on WhatsApp</a>
+        </section>
         </div>
-        <p class="form-privacy" data-ar="اختيار الوقت المفضل لا يعني تأكيد الحجز. الموعد النهائي يتأكد بعد تواصل فريق Esotica معك." data-en="Your preferred time is a request, not a confirmed appointment. The Esotica team will contact you to confirm.">Your preferred time is a request, not a confirmed appointment. The Esotica team will contact you to confirm.</p>
-        <label>Service Details<textarea name="details" rows="5" maxlength="700" placeholder="Briefly describe the service or issue"></textarea></label>
-        <p class="form-privacy">By using this form, you agree that we may use your information to contact you about your request under our <a href="/en/privacy">Privacy Policy</a>.</p>
-        <button class="btn btn-gold full" type="submit">Submit Booking Request</button>
-        <p class="form-msg" id="bookingMsg" aria-live="polite"></p>
-      </form>
     </div>
   </section>
 </main>
@@ -110,6 +154,7 @@
     <a class="admin-link" href="/admin">Site Administration</a>
   </div>
 </footer>
-<script src="/marketing.js?v=20261114-1" defer></script>
-<script src="/site.js?v=20261114-1" defer></script>
+<script src="/marketing.js?v=20261123-1" defer></script>
+<script src="/site.js?v=20261123-1" defer></script>
+<script src="/booking.js?v=20261123-1" defer></script>
 </body></html>

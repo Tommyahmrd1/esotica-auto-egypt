@@ -272,13 +272,26 @@ function adminDetailsButton(type,id){
   return `<button class="row-action" type="button" data-details-type="${type}" data-details-id="${id}">التفاصيل</button>`;
 }
 const ADMIN_SOURCE_NAMES={offer:"عرض",event:"حدث",warranty:"خدمة الضمان",insurance:"شركات التأمين",service:"خدمة",page:"صفحة",direct:"دخول مباشر"};
+function adminMarketingLines(row){
+  const m=row?.marketing;
+  if(!m||m.campaignStatus==="unavailable")return ["مصدر الزيارة غير متاح"];
+  if(m.campaignStatus==="disabled")return ["قياس المصدر غير مفعّل"];
+  const source=({facebook:"فيسبوك",instagram:"إنستجرام",direct:"دخول مباشر",search:"بحث",social:"وسائل التواصل",referral:"إحالة"})[m.campaignSource]||m.campaignSource||"مصدر الزيارة غير متاح";
+  const medium=({paid_social:"مدفوع بحسب الرابط",paid:"مدفوع بحسب الرابط",cpc:"مدفوع بحسب الرابط",ppc:"مدفوع بحسب الرابط",organic_social:"عضوي",organic:"عضوي"})[m.campaignMedium]||m.campaignMedium;
+  return [[source,medium].filter(Boolean).join(" — "),m.campaignName?`الحملة: ${m.campaignName}`:"",m.campaignId?`رقم الحملة: ${m.campaignId}`:"",m.adsetName?`المجموعة: ${m.adsetName}`:"",m.adsetId?`رقم المجموعة: ${m.adsetId}`:"",m.adName?`الإعلان: ${m.adName}`:"",m.adId?`رقم الإعلان: ${m.adId}`:"",m.postName?`المنشور: ${m.postName}`:"",m.postId?`رقم المنشور: ${m.postId}`:""].filter(Boolean);
+}
+function bookingModeName(value){return ({mobile:"خدمة متنقلة",center:"في المركز"})[value]||""}
+function bookingRegionName(value){return ({"new-cairo":"القاهرة الجديدة والتجمع","cairo-other":"مناطق أخرى في القاهرة","zayed-october":"الشيخ زايد و6 أكتوبر","giza-other":"مناطق أخرى في الجيزة"})[value]||value||""}
 function adminLeadSourceText(row){
   const type=ADMIN_SOURCE_NAMES[row?.source_type]||(!row?.source_type?"طلب قديم — المصدر غير مسجل":"مصدر آخر");
-  return row?.source_label?`${type} — ${row.source_label}`:type;
+  const internal=row?.source_type&&row.source_type!=="direct"?(row.source_label?`${type} — ${row.source_label}`:type):"";
+  return [...adminMarketingLines(row),internal].filter(Boolean).join(" | ");
 }
 function adminLeadSourceBadge(row){
   const safeType=Object.hasOwn(ADMIN_SOURCE_NAMES,row?.source_type)?row.source_type:"legacy";
-  return `<span class="lead-source-badge is-${safeType}"><small>مصدر الطلب</small><strong>${esc(adminLeadSourceText(row))}</strong></span>`;
+  const [first,...rest]=adminMarketingLines(row);
+  const internal=row?.source_type&&row.source_type!=="direct"?`${ADMIN_SOURCE_NAMES[row.source_type]||"مصدر داخلي"}${row.source_label?` — ${row.source_label}`:""}`:"";
+  return `<span class="lead-source-badge is-${safeType}"><small>مصدر الطلب</small><strong>${esc(first)}</strong>${[...rest,internal].filter(Boolean).map(line=>`<small>${esc(line)}</small>`).join("")}</span>`;
 }
 
 function renderTable(){
@@ -288,7 +301,7 @@ function renderTable(){
  let head="", body="";
  if(t==="bookings"){
   head="<th>#</th><th>العميل</th><th>الهاتف</th><th>السيارة</th><th>الفرع</th><th>الخدمة</th><th>الموعد</th><th>التفاصيل</th><th>مصدر الطلب</th><th>الحالة</th><th></th>";
-  body=rows.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small></td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.car_model)} / ${esc(x.year)}</td><td>${esc(x.branch)}</td><td>${esc(bookingServiceName(x.service_type))}</td><td>${esc(x.preferred_date)}<br><small dir="ltr">${esc(x.preferred_time||"—")}</small></td><td>${esc(x.details)}</td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("bookings",x.id,x.status)}</td><td>${adminDetailsButton("bookings",x.id)}</td></tr>`).join("");
+  body=rows.map(x=>`<tr><td>${x.id}<br><small>${esc(x.requestReference||"")}</small></td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small></td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.car_model)}${x.year?` / ${esc(x.year)}`:""}</td><td>${x.booking_mode==="mobile"?`${esc(bookingModeName(x.booking_mode))}<br><small>${esc(bookingRegionName(x.region))}</small>`:esc(x.branch)}</td><td>${esc(bookingServiceName(x.service_type))}</td><td>${esc(x.preferred_date||"يتحدد بعد التواصل")}<br><small dir="ltr">${esc(x.preferred_time||"—")}</small></td><td>${esc(x.details)}</td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("bookings",x.id,x.status)}</td><td>${adminDetailsButton("bookings",x.id)}</td></tr>`).join("");
  }else if(t==="parts"){
   head="<th>#</th><th>العميل</th><th>الهاتف</th><th>السيارة</th><th>VIN</th><th>القطعة</th><th>مصدر الطلب</th><th>الحالة</th><th></th>";
   body=rows.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small></td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.car_model)} / ${esc(x.year)}</td><td dir="ltr">${esc(x.vin)}</td><td>${esc(x.details)}<br><small>${esc(x.part_code||"")}</small></td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("parts",x.id,x.status)}</td><td>${adminDetailsButton("parts",x.id)}</td></tr>`).join("");
@@ -314,12 +327,12 @@ function openAdminDetails(type,id){
 
 function exportFilteredCSV(){
   const rows=filteredAdminRows();if(!rows.length){alert("لا توجد بيانات للتصدير.");return}
-  const keys=state.tab==="bookings"?["id","created_at","name","phone","car_model","year","branch","service_type","preferred_date","preferred_time","details","source_summary","source_id","source_page","status"]:
+  const keys=state.tab==="bookings"?["id","requestReference","created_at","name","phone","car_model","year","booking_mode","region","branch","service_type","preferred_date","preferred_time","details","source_summary","source_id","source_page","status"]:
     state.tab==="parts"?["id","created_at","name","phone","car_model","year","vin","part_code","quantity","details","source_summary","source_id","source_page","status"]:
     ["id","created_at","name","phone","subject","message","source_summary","source_id","source_page","status"];
-  const labels={id:"رقم الطلب",created_at:"تاريخ الإنشاء",name:"اسم العميل",phone:"الهاتف",car_model:"السيارة",year:"السنة",branch:"الفرع",service_type:"نوع الخدمة",preferred_date:"التاريخ",preferred_time:"الوقت",details:"التفاصيل",status:"الحالة",vin:"VIN",part_code:"كود القطعة",quantity:"الكمية",subject:"الموضوع",message:"الرسالة",source_summary:"مصدر الطلب",source_id:"رقم العرض / الحدث",source_page:"الصفحة الأصلية"};
+  const labels={id:"رقم الطلب",requestReference:"مرجع الطلب",created_at:"تاريخ الإنشاء",name:"اسم العميل",phone:"الهاتف",car_model:"السيارة",year:"السنة",booking_mode:"مكان الخدمة",region:"منطقة الخدمة",branch:"الفرع",service_type:"نوع الخدمة",preferred_date:"التاريخ",preferred_time:"الوقت",details:"التفاصيل",status:"الحالة",vin:"VIN",part_code:"كود القطعة",quantity:"الكمية",subject:"الموضوع",message:"الرسالة",source_summary:"مصدر الطلب",source_id:"رقم العرض / الحدث",source_page:"الصفحة الأصلية"};
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
-  const csv=[keys.map(k=>q(labels[k]||k)).join(","),...rows.map(r=>keys.map(k=>q(k==="created_at"?date(r[k]):k==="source_summary"?adminLeadSourceText(r):k==="service_type"?bookingServiceName(r[k]):r[k])).join(","))].join("\r\n");
+  const csv=[keys.map(k=>q(labels[k]||k)).join(","),...rows.map(r=>keys.map(k=>q(k==="created_at"?date(r[k]):k==="source_summary"?adminLeadSourceText(r):k==="service_type"?bookingServiceName(r[k]):k==="booking_mode"?bookingModeName(r[k]):k==="region"?bookingRegionName(r[k]):r[k])).join(","))].join("\r\n");
   const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`esotica-${state.tab}-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
@@ -389,9 +402,9 @@ async function trashAction(key,action,confirmText=""){
 
 openAdminDetails=function(type,id){
   const row=(state.data?.[type]||[]).find(x=>Number(x.id)===Number(id));if(!row)return;
-  const labels={id:"رقم الطلب",created_at:"تاريخ الإنشاء",name:"اسم العميل",phone:"الهاتف",car_model:"السيارة / الموديل",year:"السنة",branch:"الفرع",service_type:"نوع الخدمة",preferred_date:"التاريخ المفضل",preferred_time:"الوقت المفضل",details:"التفاصيل",vin:"VIN",part_code:"كود القطعة",quantity:"الكمية",subject:"الموضوع",message:"الرسالة",status:"الحالة",source_type:"نوع المصدر",source_label:"اسم العرض / الحدث / الخدمة",source_id:"رقم العرض / الحدث",source_page:"الصفحة الأصلية"};
+  const labels={id:"رقم الطلب",requestReference:"مرجع الطلب",created_at:"تاريخ الإنشاء",name:"اسم العميل",phone:"الهاتف",car_model:"السيارة / الموديل",year:"السنة",booking_mode:"مكان الخدمة",region:"منطقة الخدمة",vehicle_model:"موديل العربية",branch:"الفرع",service_type:"نوع الخدمة",preferred_date:"التاريخ المفضل",preferred_time:"الوقت المفضل",details:"التفاصيل",vin:"VIN",part_code:"كود القطعة",quantity:"الكمية",subject:"الموضوع",message:"الرسالة",status:"الحالة",source_type:"نوع المصدر",source_label:"اسم العرض / الحدث / الخدمة",source_id:"رقم العرض / الحدث",source_page:"الصفحة الأصلية"};
   const body=$("#adminModalBody");
-  body.innerHTML=`<div class="request-source-panel"><small>مصدر الطلب</small><strong>${esc(adminLeadSourceText(row))}</strong>${row.source_page?`<span dir="ltr">${esc(row.source_page)}</span>`:""}</div>`+Object.entries(row).filter(([k])=>labels[k]).map(([k,v])=>`<div class="detail-row"><span>${labels[k]}</span><strong ${["phone","vin","source_page"].includes(k)?'dir="ltr"':""}>${esc(k==="created_at"?date(v):k==="service_type"?bookingServiceName(v):v)}</strong></div>`).join("")+
+  body.innerHTML=`<div class="request-source-panel"><small>مصدر الطلب</small><strong>${esc(adminLeadSourceText(row))}</strong>${row.source_page?`<span dir="ltr">${esc(row.source_page)}</span>`:""}</div>`+Object.entries(row).filter(([k])=>labels[k]).map(([k,v])=>`<div class="detail-row"><span>${labels[k]}</span><strong ${["phone","vin","source_page","requestReference"].includes(k)?'dir="ltr"':""}>${esc(k==="created_at"?date(v):k==="service_type"?bookingServiceName(v):k==="booking_mode"?bookingModeName(v):k==="region"?bookingRegionName(v):v)}</strong></div>`).join("")+
     `<div class="request-note-box"><label>ملاحظة إدارية<textarea id="requestAdminNote" rows="4" maxlength="3000">${esc(row.admin_note||"")}</textarea></label><p id="requestNoteMsg" class="form-msg"></p></div>
      <div class="modal-actions"><button id="saveRequestNote" class="tool-btn tool-primary" type="button">حفظ الملاحظة</button><button id="deleteRequest" class="tool-btn danger" type="button">نقل للمحذوفات</button></div>`;
   $("#adminModal").classList.remove("hidden");

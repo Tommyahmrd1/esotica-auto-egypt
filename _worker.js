@@ -55,7 +55,7 @@ const CMS_CONTENT_LIMITS=Object.fromEntries([
 const ENGLISH_PAGE_META={
  "/":["Esotica Auto | Range Rover, Jaguar & Luxury Car Service","Specialist Range Rover, Land Rover and Jaguar maintenance, diagnostics, spare parts and luxury car care in New Cairo and Sheikh Zayed."],
  "/services":["Luxury Car Maintenance Services | Esotica Auto","Maintenance, diagnostics, inspection, body and paint, spare parts and selected services for Range Rover, Jaguar and luxury vehicles."],
- "/booking":["Book a Car Service Appointment | Esotica Auto","Request a preferred service appointment, branch, date and time. The Esotica Auto team will contact you to confirm."],
+ "/booking":["Book Center or Mobile Car Service | Esotica Auto","Request service at an Esotica Auto center or mobile service at home or work in Cairo and Giza. Our team will confirm the service and appointment."],
  "/parts":["Luxury Car Spare Parts Enquiry | Esotica Auto","Send your vehicle details and VIN to enquire about the correct spare part, availability and price."],
  "/branches":["Esotica Auto Service Center Locations","Find Esotica Auto service centers in New Cairo and Sheikh Zayed, with directions and working hours."],
  "/branches/fifth-settlement":["Fifth Settlement Service Center | Esotica Auto","Range Rover, Jaguar and luxury car service at Esotica Auto Fifth Settlement."],
@@ -97,6 +97,7 @@ async function serveEnglishPage(req,env,url,page){
 
 let analyticsSchemaPromise=null;
 const MARKETING_RETENTION_MS=90*24*60*60*1000;
+const MARKETING_EXTRA_COLUMNS=["campaign_id","adset_id","ad_id","ad_name","adset_name","post_id","post_name","campaign_status"];
 const MARKETING_SCHEMA=[
  `CREATE TABLE IF NOT EXISTS public_marketing_events (
    event_id TEXT PRIMARY KEY,created_at INTEGER NOT NULL,
@@ -121,6 +122,12 @@ async function initMarketingDB(env){
    "CREATE TABLE IF NOT EXISTS form_rate_limits (rate_key TEXT PRIMARY KEY,window_started INTEGER NOT NULL,hits INTEGER NOT NULL DEFAULT 0)",
    "CREATE INDEX IF NOT EXISTS idx_form_rate_window ON form_rate_limits(window_started)"
  ].map(sql=>env.DB.prepare(sql)));
+ await ensureMarketingColumns(env);
+}
+async function ensureMarketingColumns(env){
+ for(const table of ["public_marketing_events","lead_marketing"]){
+  await ensureColumns(env,table,MARKETING_EXTRA_COLUMNS.map(name=>[name,"TEXT NOT NULL DEFAULT ''"]));
+ }
 }
 async function ensureColumns(env,table,columns){
   const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
@@ -297,7 +304,8 @@ async function initDB(env){
     ["source_type","TEXT NOT NULL DEFAULT ''"],
     ["source_label","TEXT NOT NULL DEFAULT ''"],
     ["source_id","TEXT NOT NULL DEFAULT ''"],
-    ["source_page","TEXT NOT NULL DEFAULT ''"]
+    ["source_page","TEXT NOT NULL DEFAULT ''"],
+    ["attribution_json","TEXT NOT NULL DEFAULT ''"]
   ];
   for(const table of ["bookings","parts_requests","contact_requests"]){
     const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
@@ -306,7 +314,8 @@ async function initDB(env){
       if(!existing.has(column)){try{await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run()}catch(error){if(!String(error?.message||error).toLowerCase().includes("duplicate column"))throw error}}
     }
   }
-  await ensureColumns(env,"bookings",[["service_type","TEXT NOT NULL DEFAULT ''"],["preferred_time","TEXT NOT NULL DEFAULT ''"]]);
+  await ensureColumns(env,"bookings",[["service_type","TEXT NOT NULL DEFAULT ''"],["preferred_time","TEXT NOT NULL DEFAULT ''"],["booking_mode","TEXT NOT NULL DEFAULT ''"],["car_brand","TEXT NOT NULL DEFAULT ''"],["vehicle_model","TEXT NOT NULL DEFAULT ''"],["region","TEXT NOT NULL DEFAULT ''"]]);
+  await ensureMarketingColumns(env);
   await ensureColumns(env,"form_submission_fingerprints",[["claim_id","TEXT NOT NULL DEFAULT ''"]]);
   await ensureColumns(env,"offers",[["title_en","TEXT NOT NULL DEFAULT ''"],["description_en","TEXT NOT NULL DEFAULT ''"],["button_text_en","TEXT NOT NULL DEFAULT 'Book Now'"]]);
   await env.DB.prepare(`INSERT OR IGNORE INTO offers(created_at,title,title_en,description,description_en,image_media_id,start_date,end_date,button_text,button_text_en,button_link,visible)
@@ -339,6 +348,9 @@ const PUBLIC_FORM_ERRORS={
  INVALID_QUANTITY:["اختار كمية صحيحة من 1 إلى 20.","Choose a whole-number quantity from 1 to 20."],
  INVALID_BRANCH:["اختار فرعًا من الفروع المتاحة في النموذج.","Choose one of the branches listed in the form."],
  INVALID_SERVICE_TYPE:["اختار نوع الخدمة من القائمة.","Choose a service type from the list."],
+ INVALID_BOOKING_MODE:["اختار الحجز في المركز أو الخدمة المتنقلة.","Choose service at the centre or mobile service."],
+ INVALID_CAR_BRAND:["اختار ماركة العربية من القائمة.","Choose a vehicle brand from the list."],
+ INVALID_REGION:["اختار منطقة الخدمة من القائمة.","Choose a service area from the list."],
  INVALID_DATE:["اختار تاريخ حجز صحيحًا.","Choose a valid appointment date."],
  PAST_DATE:["لا يمكن اختيار تاريخ قديم. اختار تاريخًا من اليوم أو بعده.","Choose today or a future date; past dates cannot be booked."],
  FRIDAY_CLOSED:["الفروع مغلقة يوم الجمعة. اختار يومًا من السبت إلى الخميس.","The branches are closed on Friday. Choose Saturday through Thursday."],
@@ -373,9 +385,11 @@ function validYear(v){return /^\d{4}$/.test(v)&&Number(v)>=1980&&Number(v)<=2100
 function validTime(v){return /^(?:1[0-7]:(?:00|30)|18:00)$/.test(v)}
 const BOOKING_BRANCHES=new Set(["فرع التجمع الخامس","فرع التجمع الثالث","الشيخ زايد"]);
 const BOOKING_SERVICE_TYPES=new Set(["maintenance","diagnostics","inspection","body-paint","spare-parts","warranty-insurance","mobile-service","other"]);
+const BOOKING_CAR_BRANDS={"range-rover":"Range Rover","land-rover":"Land Rover",jaguar:"Jaguar",bmw:"BMW","mercedes-benz":"Mercedes-Benz",porsche:"Porsche",bentley:"Bentley",maserati:"Maserati",ferrari:"Ferrari",lamborghini:"Lamborghini","aston-martin":"Aston Martin",mclaren:"McLaren","rolls-royce":"Rolls-Royce",corvette:"Chevrolet Corvette",other:"Other"};
+const BOOKING_REGIONS=new Set(["new-cairo","cairo-other","zayed-october","giza-other"]);
 const MARKETING_EVENT_TYPES=new Set(["page_view","form_start","whatsapp_click","phone_click","booking_click"]);
 const MARKETING_FORM_TYPES=new Set(["booking","parts","contact"]);
-const MARKETING_EVENT_KEYS=new Set(["id","type","form","page","campaignSource","campaignMedium","campaignName","campaignContent","campaignTerm","campaignLanding","campaignReferrer"]);
+const MARKETING_EVENT_KEYS=new Set(["id","type","form","page","campaignSource","campaignMedium","campaignName","campaignContent","campaignTerm","campaignLanding","campaignReferrer","campaignId","adsetId","adId","adName","adsetName","postId","postName","campaignStatus"]);
 function publicMarketingPath(value){
  if(typeof value!=="string"||value.length>160||/[?#\\%]/.test(value)||!value.startsWith("/")||value.startsWith("//"))return "";
  const path=value.replace(/\/$/,"")||"/",english=path==="/en"||path.startsWith("/en/");
@@ -400,15 +414,37 @@ function marketingVisitor(req){
  const value=String(cookieMap(req.headers.get("cookie")).esotica_visitor||"").toLowerCase();
  return /^[a-f0-9]{32}$/.test(value)?value:"";
 }
+function campaignObjectId(value){return typeof value==="string"&&/^\d{1,32}$/.test(value)?value:""}
+function campaignSource(value){const source=campaignLabel(value).toLowerCase();return ({fb:"facebook",ig:"instagram"})[source]||source}
+function sanitizedMarketing(data={}){
+ const source=campaignSource(data.campaignSource),referrer=campaignReferrer(data.campaignReferrer);
+ const statuses=new Set(["tagged","referrer","direct","disabled","unavailable"]);
+ const status=statuses.has(data.campaignStatus)?data.campaignStatus:(source&&source!=="direct"?"tagged":referrer?"referrer":"direct");
+ if(status==="disabled")return {campaignSource:"",campaignMedium:"",campaignName:"",campaignContent:"",campaignTerm:"",campaignLanding:"",campaignReferrer:"",campaignId:"",adsetId:"",adId:"",adName:"",adsetName:"",postId:"",postName:"",campaignStatus:"disabled"};
+ return {campaignSource:source||"direct",campaignMedium:campaignLabel(data.campaignMedium),campaignName:campaignLabel(data.campaignName),campaignContent:campaignLabel(data.campaignContent),campaignTerm:campaignLabel(data.campaignTerm),campaignLanding:publicMarketingPath(data.campaignLanding),campaignReferrer:referrer,campaignId:campaignObjectId(data.campaignId),adsetId:campaignObjectId(data.adsetId),adId:campaignObjectId(data.adId),adName:campaignLabel(data.adName),adsetName:campaignLabel(data.adsetName),postId:campaignObjectId(data.postId),postName:campaignLabel(data.postName),campaignStatus:status};
+}
 function marketingAttribution(data,req,defaultPage=""){
- if(marketingOptOut(req))return {visitor:"",source:"direct",medium:"",name:"",content:"",term:"",landing:"",referrer:""};
- return {visitor:marketingVisitor(req),source:campaignLabel(data.campaignSource)||"direct",medium:campaignLabel(data.campaignMedium),
-   name:campaignLabel(data.campaignName),content:campaignLabel(data.campaignContent),term:campaignLabel(data.campaignTerm),
-   landing:publicMarketingPath(data.campaignLanding)||publicMarketingPath(defaultPage),referrer:campaignReferrer(data.campaignReferrer)};
+ const snapshot=sanitizedMarketing(marketingOptOut(req)?{campaignStatus:"disabled"}:data);
+ if(snapshot.campaignStatus!=="disabled")snapshot.campaignLanding||=publicMarketingPath(defaultPage);
+ return {visitor:snapshot.campaignStatus==="disabled"?"":marketingVisitor(req),source:snapshot.campaignSource||"direct",medium:snapshot.campaignMedium,name:snapshot.campaignName,content:snapshot.campaignContent,term:snapshot.campaignTerm,landing:snapshot.campaignLanding,referrer:snapshot.campaignReferrer,snapshot};
 }
 function marketingValues(attribution){
- return [attribution.visitor,attribution.source,attribution.medium,attribution.name,attribution.content,attribution.term,attribution.landing,attribution.referrer];
+ const m=attribution.snapshot;
+ return [attribution.visitor,attribution.source,attribution.medium,attribution.name,attribution.content,attribution.term,attribution.landing,attribution.referrer,m.campaignId,m.adsetId,m.adId,m.adName,m.adsetName,m.postId,m.postName,m.campaignStatus];
 }
+function requestReference(type,id){return `ES-${({bookings:"B",parts:"P",contacts:"C"})[type]}-${id}`}
+function requestMarketing(row){
+ if(row.attribution_json){try{const value=JSON.parse(row.attribution_json);if(value&&typeof value==="object"&&!Array.isArray(value))return sanitizedMarketing(value)}catch{}}
+ if(row.marketing_source!==null&&row.marketing_source!==undefined)return sanitizedMarketing({campaignSource:row.marketing_source,campaignMedium:row.marketing_medium,campaignName:row.marketing_name,campaignContent:row.marketing_content,campaignTerm:row.marketing_term,campaignLanding:row.marketing_landing,campaignReferrer:row.marketing_referrer,campaignId:row.marketing_campaign_id,adsetId:row.marketing_adset_id,adId:row.marketing_ad_id,adName:row.marketing_ad_name,adsetName:row.marketing_adset_name,postId:row.marketing_post_id,postName:row.marketing_post_name,campaignStatus:row.marketing_status||undefined});
+ return sanitizedMarketing({campaignStatus:"unavailable"});
+}
+function adminRequestMarketing(row,type){
+ const result={...row,marketing:requestMarketing(row),requestReference:requestReference(type,row.id)};
+ delete result.attribution_json;
+ for(const key of Object.keys(result))if(key.startsWith("marketing_"))delete result[key];
+ return result;
+}
+const MARKETING_JOIN_SELECT="l.campaign_source AS marketing_source,l.campaign_medium AS marketing_medium,l.campaign_name AS marketing_name,l.campaign_content AS marketing_content,l.campaign_term AS marketing_term,l.campaign_landing AS marketing_landing,l.campaign_referrer AS marketing_referrer,l.campaign_id AS marketing_campaign_id,l.adset_id AS marketing_adset_id,l.ad_id AS marketing_ad_id,l.ad_name AS marketing_ad_name,l.adset_name AS marketing_adset_name,l.post_id AS marketing_post_id,l.post_name AS marketing_post_name,l.campaign_status AS marketing_status";
 async function readMarketingJSON(req){
  const maxBytes=8192,declared=Number(req.headers.get("content-length"));
  if(Number.isFinite(declared)&&declared>maxBytes)return null;
@@ -477,6 +513,8 @@ async function guardPublicForm(req,env,type,data,signature){
 async function savePublicRequest(env,guard,insertSQL,values,ctx,attribution){
  if(guard.silent)return null;
  const now=Date.now(),claimId=crypto.randomUUID(),mailConfig=emailAlertConfig(env);
+ insertSQL=insertSQL.replace(/\)$/,",attribution_json)");
+ values=[...values,JSON.stringify(attribution.snapshot)];
  // Claim the fingerprint and save the lead in one transaction. A failed insert
  // rolls the claim back, so a customer can safely retry after a server error.
  const results=await env.DB.batch([
@@ -487,8 +525,8 @@ async function savePublicRequest(env,guard,insertSQL,values,ctx,attribution){
      (SELECT 1 FROM form_submission_fingerprints WHERE fingerprint=? AND claim_id=?)`).bind(...values,guard.fingerprint,claimId),
    // WITHOUT ROWID preserves last_insert_rowid() for the existing email outbox.
    // changes() ties both records to the genuine lead insert in this transaction.
-   env.DB.prepare(`INSERT INTO lead_marketing(request_type,request_id,created_at,visitor_id,campaign_source,campaign_medium,campaign_name,campaign_content,campaign_term,campaign_landing,campaign_referrer)
-     SELECT ?,last_insert_rowid(),?,?,?,?,?,?,?,?,? WHERE changes()>0`).bind(({booking:"bookings",parts:"parts",contact:"contacts"})[guard.type],now,...marketingValues(attribution)),
+   env.DB.prepare(`INSERT INTO lead_marketing(request_type,request_id,created_at,visitor_id,campaign_source,campaign_medium,campaign_name,campaign_content,campaign_term,campaign_landing,campaign_referrer,${MARKETING_EXTRA_COLUMNS.join(",")})
+     SELECT ?,last_insert_rowid(),${Array(1+marketingValues(attribution).length).fill("?").join(",")} WHERE changes()>0`).bind(({booking:"bookings",parts:"parts",contact:"contacts"})[guard.type],now,...marketingValues(attribution)),
    ...(mailConfig?[env.DB.prepare(`INSERT OR IGNORE INTO email_alert_outbox(request_type,request_id,created_at,from_email,to_email)
      SELECT ?,last_insert_rowid(),?,?,? WHERE changes()>0`).bind(({booking:"bookings",parts:"parts",contact:"contacts"})[guard.type],now,mailConfig.from,mailConfig.to)]:[]),
    env.DB.prepare("DELETE FROM public_marketing_events WHERE created_at<?").bind(now-MARKETING_RETENTION_MS),
@@ -524,11 +562,15 @@ async function flushEmailAlerts(env){
   let accepted=false,error="delivery_unavailable";
   try{
    const type=({bookings:"حجز صيانة",parts:"استعلام قطع غيار",contacts:"رسالة تواصل"})[item.request_type]||"طلب";
+   const table=({bookings:"bookings",parts:"parts_requests",contacts:"contact_requests"})[item.request_type];
+   const sourceRow=table?await env.DB.prepare(`SELECT r.attribution_json,${MARKETING_JOIN_SELECT} FROM ${table} r LEFT JOIN lead_marketing l ON l.request_type=? AND l.request_id=r.id WHERE r.id=?`).bind(item.request_type,item.request_id).first():null;
+   const marketing=requestMarketing(sourceRow||{}),reference=requestReference(item.request_type,item.request_id);
+   const source=marketing.campaignStatus==="disabled"?"قياس المصدر غير مفعّل":marketing.campaignStatus==="unavailable"?"المصدر غير متاح":[marketing.campaignSource,marketing.campaignMedium,marketing.campaignName,marketing.campaignId?`campaign ${marketing.campaignId}`:"",marketing.adName||marketing.postName,marketing.adId?`ad ${marketing.adId}`:marketing.postId?`post ${marketing.postId}`:""].filter(Boolean).join(" | ");
    const response=await fetch("https://api.resend.com/emails",{
     method:"POST",signal:controller.signal,
     headers:{"content-type":"application/json",authorization:`Bearer ${config.key}`,"Idempotency-Key":`esotica-lead-${item.request_type}-${item.request_id}`},
     body:JSON.stringify({from:item.from_email,to:[item.to_email],subject:`Esotica: ${type} #${item.request_id}`,
-      text:`طلب جديد من موقع Esotica\nالنوع: ${type}\nرقم الطلب: ${item.request_id}\nراجع التفاصيل داخل لوحة الإدارة: https://esoticaegypt.com/admin`})
+      text:`طلب جديد من موقع Esotica\nالنوع: ${type}\nرقم الطلب: ${item.request_id}\nمرجع الطلب: ${reference}\nالمصدر: ${source}\nراجع التفاصيل داخل لوحة الإدارة: https://esoticaegypt.com/admin`})
    });
    accepted=response.ok;if(!accepted)error=response.status===429?"rate_limited":response.status>=500?"provider_unavailable":"provider_rejected";
   }catch{error=controller.signal.aborted?"timeout":"delivery_unavailable"}finally{clearTimeout(timeout)}
@@ -643,8 +685,8 @@ async function handleAPI(req,env,url,ctx){
    const attribution=marketingAttribution(data,req,page),hasVisitor=Boolean(attribution.visitor),now=Date.now();
    if(!hasVisitor)attribution.visitor=crypto.randomUUID().replace(/-/g,"");
    await env.DB.batch([
-     env.DB.prepare(`INSERT OR IGNORE INTO public_marketing_events(event_id,created_at,event_type,form_type,page,visitor_id,campaign_source,campaign_medium,campaign_name,campaign_content,campaign_term,campaign_landing,campaign_referrer)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(eventId,now,data.type,form,page,...marketingValues(attribution)),
+     env.DB.prepare(`INSERT OR IGNORE INTO public_marketing_events(event_id,created_at,event_type,form_type,page,visitor_id,campaign_source,campaign_medium,campaign_name,campaign_content,campaign_term,campaign_landing,campaign_referrer,${MARKETING_EXTRA_COLUMNS.join(",")})
+       VALUES(${Array(5+marketingValues(attribution).length).fill("?").join(",")})`).bind(eventId,now,data.type,form,page,...marketingValues(attribution)),
      env.DB.prepare("DELETE FROM public_marketing_events WHERE created_at<?").bind(now-MARKETING_RETENTION_MS),
      env.DB.prepare("DELETE FROM lead_marketing WHERE created_at<?").bind(now-MARKETING_RETENTION_MS),
      env.DB.prepare("DELETE FROM form_rate_limits WHERE window_started<?").bind(now-24*60*60*1000)
@@ -697,18 +739,22 @@ async function handleAPI(req,env,url,ctx){
 
  if(p==="/api/booking"&&req.method==="POST"){
    await initDB(env); const d=await readJSON(req); if(!d||typeof d!=="object"||Array.isArray(d))return publicFormError("INVALID_REQUEST");
-   const name=clean(d.name,80),phone=normalizePublicPhone(d.phone),carModel=clean(d.carModel,80),year=clean(normalizePublicDigits(d.year),4),branch=clean(d.branch,100),serviceType=clean(d.serviceType,40),preferredDate=clean(normalizePublicDigits(d.preferredDate),20),preferredTime=clean(normalizePublicDigits(d.preferredTime),10),details=clean(d.details,700),source=leadSource(d);
+   const modern=Object.hasOwn(d,"bookingMode"),bookingMode=modern?clean(d.bookingMode,20):"",carBrand=modern?clean(d.carBrand,40):"",vehicleModel=modern?clean(d.vehicleModel,80):"",region=modern&&bookingMode==="mobile"?clean(d.region,40):"";
+   if(modern&&!new Set(["center","mobile"]).has(bookingMode))return publicFormError("INVALID_BOOKING_MODE","bookingMode");
+   if(modern&&!Object.hasOwn(BOOKING_CAR_BRANDS,carBrand))return publicFormError("INVALID_CAR_BRAND","carBrand");
+   const name=clean(d.name,80),phone=normalizePublicPhone(d.phone),carModel=modern?clean([BOOKING_CAR_BRANDS[carBrand],vehicleModel].filter(Boolean).join(" "),160):clean(d.carModel,80),year=clean(normalizePublicDigits(d.year),modern?20:4),branch=bookingMode==="mobile"?"":clean(d.branch,100),serviceType=bookingMode==="mobile"?"mobile-service":clean(d.serviceType,40),preferredDate=clean(normalizePublicDigits(d.preferredDate),20),preferredTime=clean(normalizePublicDigits(d.preferredTime),10),details=clean(d.details,700),source=leadSource(d);
    if(!name||!carModel)return publicFormError("INVALID_FIELDS",!name?"name":"carModel");
    if(!phone)return publicFormError("INVALID_PHONE","phone");
-   if(!validYear(year))return publicFormError("INVALID_YEAR","year");
-   if(!BOOKING_BRANCHES.has(branch))return publicFormError("INVALID_BRANCH","branch");
-   if(!BOOKING_SERVICE_TYPES.has(serviceType))return publicFormError("INVALID_SERVICE_TYPE","serviceType");
-   if(!validTime(preferredTime))return publicFormError("INVALID_TIME","preferredTime");
-   const dateError=validateBookingDate(preferredDate,preferredTime);if(dateError)return publicFormError(dateError,dateError==="PAST_TIME"?"preferredTime":"preferredDate");
-   const guard=await guardPublicForm(req,env,"booking",d,{name,phone,carModel,year,branch,serviceType,preferredDate,preferredTime,details,source});
+   if((!modern||year)&&!validYear(year))return publicFormError("INVALID_YEAR","year");
+   if(bookingMode==="mobile"&&!BOOKING_REGIONS.has(region))return publicFormError("INVALID_REGION","region");
+   if(bookingMode!=="mobile"&&!BOOKING_BRANCHES.has(branch))return publicFormError("INVALID_BRANCH","branch");
+   if(!BOOKING_SERVICE_TYPES.has(serviceType)||(bookingMode==="center"&&serviceType==="mobile-service"))return publicFormError("INVALID_SERVICE_TYPE","serviceType");
+   if((!modern||preferredTime)&&!validTime(preferredTime))return publicFormError("INVALID_TIME","preferredTime");
+   if(!modern||preferredDate){const dateError=validateBookingDate(preferredDate,preferredTime);if(dateError)return publicFormError(dateError,dateError==="PAST_TIME"?"preferredTime":"preferredDate")}
+   const guard=await guardPublicForm(req,env,"booking",d,{name,phone,carModel,year,branch,serviceType,preferredDate,preferredTime,details,source,...(modern?{bookingMode,carBrand,vehicleModel,region}:{})});
    if(guard.limited)return publicFormError("RATE_LIMITED",null,429,{retryAfter:guard.retryAfter});
-   await savePublicRequest(env,guard,"INSERT INTO bookings(created_at,name,phone,car_model,year,branch,service_type,preferred_date,preferred_time,details,source_type,source_label,source_id,source_page,status)",[Date.now(),name,phone,carModel,year,branch,serviceType,preferredDate,preferredTime,details,source.type,source.label,source.id,source.page,"new"],ctx,marketingAttribution(d,req,"/booking"));
-   return json({message:"تم استلام طلب الحجز. سيتواصل معك فريق Esotica لتأكيد الموعد.",message_en:"Your service request has been received. The Esotica team will contact you to confirm the appointment."});
+   const savedId=await savePublicRequest(env,guard,"INSERT INTO bookings(created_at,name,phone,car_model,year,branch,service_type,preferred_date,preferred_time,details,source_type,source_label,source_id,source_page,status,booking_mode,car_brand,vehicle_model,region)",[Date.now(),name,phone,carModel,year,branch,serviceType,preferredDate,preferredTime,details,source.type,source.label,source.id,source.page,"new",bookingMode,carBrand,vehicleModel,region],ctx,marketingAttribution(d,req,"/booking"));
+   return json({message:"تم استلام طلب الحجز. سيتواصل معك فريق Esotica لتأكيد الموعد.",message_en:"Your service request has been received. The Esotica team will contact you to confirm the appointment.",...(savedId?{reference:requestReference("bookings",savedId)}:{})});
  }
  if(p==="/api/parts"&&req.method==="POST"){
    await initDB(env); const d=await readJSON(req);if(!d||typeof d!=="object"||Array.isArray(d))return publicFormError("INVALID_REQUEST");
@@ -786,13 +832,13 @@ async function handleAPI(req,env,url,ctx){
    if(!(await auth(req,env)))return bad("غير مصرح.",401);
    await initDB(env);
    const [b,parts,c,trashCount]=await env.DB.batch([
-     env.DB.prepare("SELECT b.*,COALESCE(m.note,'') AS admin_note FROM bookings b LEFT JOIN admin_request_meta m ON m.request_type='bookings' AND m.request_id=b.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY b.created_at DESC LIMIT 500"),
-     env.DB.prepare("SELECT p.*,COALESCE(m.note,'') AS admin_note FROM parts_requests p LEFT JOIN admin_request_meta m ON m.request_type='parts' AND m.request_id=p.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY p.created_at DESC LIMIT 500"),
-     env.DB.prepare("SELECT c.*,COALESCE(m.note,'') AS admin_note FROM contact_requests c LEFT JOIN admin_request_meta m ON m.request_type='contacts' AND m.request_id=c.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY c.created_at DESC LIMIT 500"),
+     env.DB.prepare(`SELECT b.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT} FROM bookings b LEFT JOIN admin_request_meta m ON m.request_type='bookings' AND m.request_id=b.id LEFT JOIN lead_marketing l ON l.request_type='bookings' AND l.request_id=b.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY b.created_at DESC LIMIT 500`),
+     env.DB.prepare(`SELECT p.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT} FROM parts_requests p LEFT JOIN admin_request_meta m ON m.request_type='parts' AND m.request_id=p.id LEFT JOIN lead_marketing l ON l.request_type='parts' AND l.request_id=p.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY p.created_at DESC LIMIT 500`),
+     env.DB.prepare(`SELECT c.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT} FROM contact_requests c LEFT JOIN admin_request_meta m ON m.request_type='contacts' AND m.request_id=c.id LEFT JOIN lead_marketing l ON l.request_type='contacts' AND l.request_id=c.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY c.created_at DESC LIMIT 500`),
      env.DB.prepare("SELECT COUNT(*) AS total FROM admin_request_meta WHERE deleted_at>0")
    ]);
    const traffic=await trafficSnapshot(env);
-   return json({bookings:b.results||[],parts:parts.results||[],contacts:c.results||[],trashCount:Number(trashCount.results?.[0]?.total||0),traffic});
+   return json({bookings:(b.results||[]).map(row=>adminRequestMarketing(row,"bookings")),parts:(parts.results||[]).map(row=>adminRequestMarketing(row,"parts")),contacts:(c.results||[]).map(row=>adminRequestMarketing(row,"contacts")),trashCount:Number(trashCount.results?.[0]?.total||0),traffic});
  }
  if(p==="/api/admin/site-settings"&&req.method==="GET"){
    if(!(await auth(req,env)))return bad("غير مصرح.",401);

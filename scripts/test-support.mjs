@@ -35,7 +35,7 @@ export function fixture(t,envOverrides={}){
     async batch(statements){
       sqlite.exec("BEGIN");
       try{
-        const results=statements.map(({query,values})=>execute(query,values,"run"));
+        const results=statements.map(({query,values})=>execute(query,values,/^\s*(?:SELECT|PRAGMA)\b/i.test(query)?"all":"run"));
         sqlite.exec("COMMIT");
         return results;
       }catch(error){sqlite.exec("ROLLBACK");throw error}
