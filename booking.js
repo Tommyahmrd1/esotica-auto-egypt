@@ -56,6 +56,10 @@
     if(!date||!time)return;
     if(!date.value)time.value="";
     time.disabled=!date.value;
+    time.required=Boolean(date.value);
+    // Clearing the optional appointment must not leave a custom error on a
+    // disabled field; the shared form controller validates a chosen slot.
+    if(!date.value)time.setCustomValidity?.("");
     refreshWhatsApp();
   }
   function refreshMode(){

@@ -18,9 +18,9 @@ test("source badges escape all external campaign values and constrain their clas
 
 test("an object ID or social source alone is not labelled as a paid advertisement",()=>{
  context.row={source_type:"direct",marketing:{campaignStatus:"tagged",campaignSource:"facebook",adId:"123"}};
- const html=vm.runInContext("adminLeadSourceBadge(row)",context);assert.match(html,/فيسبوك/);assert.ok(!html.includes("مدفوع"));
- context.row.marketing.campaignMedium="organic_social";assert.match(vm.runInContext("adminLeadSourceText(row)",context),/عضوي/);
- context.row.marketing.campaignMedium="paid_social";assert.match(vm.runInContext("adminLeadSourceText(row)",context),/مدفوع بحسب الرابط/);
+ const html=vm.runInContext("adminLeadSourceBadge(row)",context);assert.match(html,/فيسبوك/);assert.ok(!/إعلان ممول|مدفوع/.test(html));
+ context.row.marketing.campaignMedium="organic_social";assert.match(vm.runInContext("adminLeadSourceText(row)",context),/منشور مجاني/);
+ context.row.marketing.campaignMedium="paid_social";assert.match(vm.runInContext("adminLeadSourceText(row)",context),/إعلان ممول بحسب الرابط/);
 });
 
 test("unavailable and disabled sources remain distinct from known direct visits",()=>{

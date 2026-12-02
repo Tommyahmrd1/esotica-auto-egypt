@@ -488,9 +488,18 @@ async function sendForm(form,url,msgEl){
 function refreshBookingChoices(form){
   const date=form.elements.preferredDate,time=form.elements.preferredTime,now=cairoNow();
   date.min=now.date;date.setCustomValidity("");time.setCustomValidity("");
-  const next=Math.min(1080,Math.max(600,(Math.floor((now.hour*60+now.minute)/30)+1)*30));
-  time.min=date.value===now.date?`${String(Math.floor(next/60)).padStart(2,"0")}:${String(next%60).padStart(2,"0")}`:"10:00";
-  if(!date.value)return null;
+  time.required=Boolean(date.value);time.disabled=!date.value;
+  // Offer fixed half-hour choices rather than a native clock whose min/step
+  // validation depends on the device's picker and AM/PM selection.
+  const dayError=date.value?bookingChoiceError(date.value,null,now):null;
+  if(time.options){
+    for(const option of time.options){
+      option.disabled=Boolean(option.value&&(dayError||bookingChoiceError(date.value,option.value,now)));
+    }
+    const selected=[...time.options].find(option=>option.value===time.value);
+    if(!date.value||selected?.disabled)time.value="";
+  }
+  if(!date.value){time.value="";return null}
   const error=bookingChoiceError(date.value,time.value||null,now);
   if(error)form.elements[error.field].setCustomValidity(FORM_ERROR_COPY[error.code][isArabic()?0:1]);
   return error;
@@ -516,8 +525,12 @@ for(const [formId,url,messageId] of [["bookingForm","/api/booking","bookingMsg"]
   form.addEventListener("input",event=>event.target.removeAttribute?.("aria-invalid"));
   if(formId==="bookingForm"){
     form.elements.preferredDate.addEventListener("input",()=>refreshBookingChoices(form));
+    form.elements.preferredDate.addEventListener("change",()=>refreshBookingChoices(form));
     form.elements.preferredTime.addEventListener("input",()=>refreshBookingChoices(form));
+    form.elements.preferredTime.addEventListener("change",()=>refreshBookingChoices(form));
     form.elements.preferredDate.addEventListener("focus",()=>refreshBookingChoices(form));
+    form.addEventListener("reset",()=>queueMicrotask(()=>refreshBookingChoices(form)));
+    refreshBookingChoices(form);
   }
   form.addEventListener("submit",event=>{
     event.preventDefault();validatePhone();normalizeFieldDigits(year);

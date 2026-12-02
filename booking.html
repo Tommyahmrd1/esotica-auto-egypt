@@ -75,6 +75,8 @@
               <label for="bookingName">الاسم<input id="bookingName" name="name" required maxlength="80" autocomplete="name"></label>
               <label for="bookingPhone">رقم الموبايل<input id="bookingPhone" name="phone" type="tel" required maxlength="32" inputmode="tel" autocomplete="tel" dir="ltr" pattern="(?:\+|00)?[\s\(\)\.\-]*(?:[0-9٠-٩۰-۹][\s\(\)\.\-]*){7,15}"></label>
               <label class="span2" for="bookingCarBrand">ماركة العربية<select id="bookingCarBrand" name="carBrand" required><option value="">اختار ماركة عربيتك</option><option value="range-rover">رينج روفر</option><option value="land-rover">لاند روفر</option><option value="jaguar">جاكوار</option><option value="bmw">بي إم دبليو</option><option value="mercedes-benz">مرسيدس بنز</option><option value="porsche">بورشه</option><option value="bentley">بنتلي</option><option value="maserati">مازيراتي</option><option value="ferrari">فيراري</option><option value="lamborghini">لامبورجيني</option><option value="aston-martin">أستون مارتن</option><option value="mclaren">ماكلارين</option><option value="rolls-royce">رولز رويس</option><option value="corvette">شيفروليه كورفيت</option><option value="other">نوع آخر</option></select></label>
+              <label for="bookingVehicleModel">الموديل<input id="bookingVehicleModel" name="vehicleModel" required maxlength="80" pattern=".*\S.*" autocomplete="off" placeholder="مثال: Range Rover Sport"></label>
+              <label for="bookingYear">سنة الصنع<input id="bookingYear" name="year" required maxlength="4" inputmode="numeric" pattern="[0-9٠-٩۰-۹]{4}" autocomplete="off" placeholder="2022"></label>
             </div>
           </fieldset>
           <fieldset class="booking-fields" id="bookingCenterFields">
@@ -93,11 +95,10 @@
             <summary>تفاصيل إضافية أو موعد مفضّل <span>اختياري</span></summary>
             <div class="booking-options-content">
               <div class="grid2">
-                <label for="bookingVehicleModel">الموديل<input id="bookingVehicleModel" name="vehicleModel" maxlength="80" autocomplete="off" placeholder="مثال: Range Rover Sport"></label>
-                <label for="bookingYear">سنة الصنع<input id="bookingYear" name="year" maxlength="4" inputmode="numeric" pattern="[0-9٠-٩۰-۹]{4}" autocomplete="off" placeholder="2022"></label>
-                <label for="bookingPreferredDate">التاريخ المفضل<input id="bookingPreferredDate" type="date" name="preferredDate"></label>
-                <label for="bookingPreferredTime">الوقت المفضل<input id="bookingPreferredTime" type="time" name="preferredTime" min="10:00" max="18:00" step="1800"></label>
+                <label for="bookingPreferredDate">التاريخ المفضل<input id="bookingPreferredDate" type="date" name="preferredDate" aria-describedby="bookingScheduleHelp"></label>
+                <label for="bookingPreferredTime">الوقت المفضل<select id="bookingPreferredTime" name="preferredTime" disabled aria-describedby="bookingScheduleHelp"><option value="" data-ar="اختار الوقت بعد تحديد التاريخ" data-en="Choose a time after selecting a date">اختار الوقت بعد تحديد التاريخ</option><option value="10:00" data-ar="10:00 صباحًا" data-en="10:00 AM">10:00 صباحًا</option><option value="10:30" data-ar="10:30 صباحًا" data-en="10:30 AM">10:30 صباحًا</option><option value="11:00" data-ar="11:00 صباحًا" data-en="11:00 AM">11:00 صباحًا</option><option value="11:30" data-ar="11:30 صباحًا" data-en="11:30 AM">11:30 صباحًا</option><option value="12:00" data-ar="12:00 ظهرًا" data-en="12:00 PM">12:00 ظهرًا</option><option value="12:30" data-ar="12:30 ظهرًا" data-en="12:30 PM">12:30 ظهرًا</option><option value="13:00" data-ar="1:00 مساءً" data-en="1:00 PM">1:00 مساءً</option><option value="13:30" data-ar="1:30 مساءً" data-en="1:30 PM">1:30 مساءً</option><option value="14:00" data-ar="2:00 مساءً" data-en="2:00 PM">2:00 مساءً</option><option value="14:30" data-ar="2:30 مساءً" data-en="2:30 PM">2:30 مساءً</option><option value="15:00" data-ar="3:00 مساءً" data-en="3:00 PM">3:00 مساءً</option><option value="15:30" data-ar="3:30 مساءً" data-en="3:30 PM">3:30 مساءً</option><option value="16:00" data-ar="4:00 مساءً" data-en="4:00 PM">4:00 مساءً</option><option value="16:30" data-ar="4:30 مساءً" data-en="4:30 PM">4:30 مساءً</option><option value="17:00" data-ar="5:00 مساءً" data-en="5:00 PM">5:00 مساءً</option><option value="17:30" data-ar="5:30 مساءً" data-en="5:30 PM">5:30 مساءً</option><option value="18:00" data-ar="6:00 مساءً" data-en="6:00 PM">6:00 مساءً</option></select></label>
               </div>
+              <p class="booking-help" id="bookingScheduleHelp" data-ar="الموعد اختياري. لو اخترت تاريخ، اختار معاه وقت من القائمة. المواعيد بتوقيت القاهرة، من 10 صباحًا إلى 6 مساءً بفاصل نصف ساعة." data-en="An appointment preference is optional. If you choose a date, also choose a time from the list. All times are in Cairo time, from 10:00 AM to 6:00 PM in half-hour slots.">الموعد اختياري. لو اخترت تاريخ، اختار معاه وقت من القائمة. المواعيد بتوقيت القاهرة، من 10 صباحًا إلى 6 مساءً بفاصل نصف ساعة.</p>
               <label for="bookingDetails">تفاصيل الخدمة<textarea id="bookingDetails" name="details" rows="3" maxlength="700" placeholder="اكتب الخدمة أو المشكلة باختصار"></textarea></label>
               <p class="booking-help">اختيار الوقت المفضل لا يعني تأكيد الحجز. الموعد النهائي يتأكد بعد تواصل فريق Esotica معك.</p>
             </div>
@@ -154,6 +155,6 @@
   </div>
 </footer>
 <script src="/marketing.js?v=20261123-1" defer></script>
-<script src="/site.js?v=20261123-1" defer></script>
-<script src="/booking.js?v=20261123-1" defer></script>
+<script src="/site.js?v=20261126-1" defer></script>
+<script src="/booking.js?v=20261126-1" defer></script>
 </body></html>

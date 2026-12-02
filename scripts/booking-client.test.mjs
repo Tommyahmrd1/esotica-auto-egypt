@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import vm from "node:vm";
 import test from "node:test";
+import {parseHTML} from "./build-english.mjs";
 
 const source=await fs.readFile(new URL("../booking.js",import.meta.url),"utf8");
 function fixture(search="",language="ar",initialWhatsapp=""){
@@ -15,7 +16,7 @@ function fixture(search="",language="ar",initialWhatsapp=""){
   const centerChoice=radio("bookingModeCenter",true),mobileChoice=radio("bookingModeMobile",false);
   const elements={};
   for(const name of ["name","phone","carBrand","vehicleModel","year","branch","serviceType","region","preferredDate","preferredTime","details"]){
-    elements[name]={name,value:"",disabled:false,selectedOptions:[]};
+    elements[name]={name,value:"",disabled:false,required:false,selectedOptions:[],validationMessage:"",setCustomValidity(message){this.validationMessage=message}};
   }
   elements.bookingMode={get value(){return radios.find(field=>field.checked)?.value||""}};
   const form={elements,dataset:{},querySelectorAll:()=>radios,addEventListener(type,callback){
@@ -70,11 +71,61 @@ test("WhatsApp handoff contains entered choices and source but creates no reques
 });
 
 test("optional time is unavailable without a date and stale times are cleared",()=>{
-  const f=fixture();assert.equal(f.elements.preferredTime.disabled,true);
-  f.change("preferredDate","2099-01-20");assert.equal(f.elements.preferredTime.disabled,false);
+  const f=fixture();assert.equal(f.elements.preferredTime.disabled,true);assert.equal(f.elements.preferredTime.required,false);
+  f.change("preferredDate","2099-01-20");assert.equal(f.elements.preferredTime.disabled,false);assert.equal(f.elements.preferredTime.required,true);
+  f.elements.preferredTime.setCustomValidity("An old slot error");
   f.change("preferredTime","12:30");f.change("preferredDate","");
   assert.equal(f.elements.preferredTime.disabled,true);assert.equal(f.elements.preferredTime.value,"");
+  assert.equal(f.elements.preferredTime.required,false);assert.equal(f.elements.preferredTime.validationMessage,"");
   assert.doesNotMatch(f.message(),/الوقت المفضل:/);
+});
+
+test("vehicle make, model and year remain required and visible for either booking mode",async()=>{
+  const tree=parseHTML(await fs.readFile(new URL("../booking.html",import.meta.url),"utf8"));
+  const fields=[];
+  function visit(node,inDetails=false,conditional=false){
+    const details=inDetails||node.tag==="details";
+    const modeFieldset=conditional||["bookingCenterFields","bookingMobileFields"].includes(node.attrs?.id);
+    if(node.attrs?.name)fields.push({node,inDetails:details,conditional:modeFieldset});
+    for(const child of node.children||[])visit(child,details,modeFieldset);
+  }
+  visit(tree);
+  for(const name of ["carBrand","vehicleModel","year"]){
+    const matching=fields.filter(field=>field.node.attrs.name===name);
+    assert.equal(matching.length,1,`${name} has one unambiguous field`);
+    assert.ok(Object.hasOwn(matching[0].node.attrs,"required"),`${name} is required`);
+    assert.equal(matching[0].inDetails,false,`${name} is visible without opening optional details`);
+    assert.equal(matching[0].conditional,false,`${name} is shared by center and mobile service`);
+  }
+});
+
+test("preferred time offers valid Cairo half-hour slots instead of an unrestricted native time picker",async()=>{
+  const tree=parseHTML(await fs.readFile(new URL("../booking.html",import.meta.url),"utf8"));
+  let time,date;
+  function visit(node){
+    if(node.attrs?.name==="preferredTime")time=node;
+    if(node.attrs?.name==="preferredDate")date=node;
+    for(const child of node.children||[])visit(child);
+  }
+  visit(tree);
+  assert.equal(time.tag,"select");assert.ok(Object.hasOwn(time.attrs,"disabled"));
+  assert.equal(Object.hasOwn(date.attrs,"required"),false,"choosing an appointment stays optional");
+  assert.equal(time.attrs["aria-describedby"],"bookingScheduleHelp");
+  const slots=time.children.filter(node=>node.tag==="option").map(node=>node.attrs.value);
+  assert.equal(slots[0],"","customer must choose a slot explicitly");
+  assert.equal(slots.length,18);
+  assert.equal(new Set(slots).size,slots.length);
+  assert.equal(slots[1],"10:00");assert.equal(slots.at(-1),"18:00");
+  assert.ok(slots.slice(1).every(value=>/^(?:1[0-7]:(?:00|30)|18:00)$/.test(value)));
+});
+
+test("changing an appointment date never silently replaces the customer's selected time",()=>{
+  const f=fixture();f.change("preferredDate","2099-01-20");f.change("preferredTime","14:30");
+  f.change("preferredDate","2099-01-21");
+  assert.equal(f.elements.preferredTime.value,"14:30");assert.equal(f.elements.preferredTime.required,true);
+  f.reset();
+  assert.equal(f.elements.preferredTime.value,"");assert.equal(f.elements.preferredTime.required,false);
+  assert.equal(f.elements.preferredTime.disabled,true);
 });
 
 test("a saved request reference and its submitted details survive form reset in the follow-up link",()=>{

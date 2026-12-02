@@ -92,6 +92,53 @@ test("booking validation rejects Fridays, past times, cutoff and invalid slots u
   assert.equal(ctx.bookingChoiceError("2026-02-30","12:00",now).code,"INVALID_DATE");
 });
 
+function scheduleFixture(dateValue,timeValue,now={date:"2026-11-26",hour:14,minute:12}){
+  const field=value=>({value,validityText:"",setCustomValidity(text){this.validityText=text}});
+  const date=field(dateValue),time=field(timeValue);
+  time.options=[{value:"",disabled:false},...Array.from({length:17},(_,index)=>{
+    const minutes=600+index*30;
+    return {value:`${String(Math.floor(minutes/60)).padStart(2,"0")}:${String(minutes%60).padStart(2,"0")}`,disabled:false};
+  })];
+  const form={elements:{preferredDate:date,preferredTime:time}};
+  const ctx=vm.createContext({cairoNow:()=>now,isArabic:()=>true});
+  const start=source.indexOf("function refreshBookingChoices(form)");
+  const end=source.indexOf("\nfor(const [formId",start);
+  vm.runInContext(helpers+"\n"+source.slice(start,end),ctx);
+  return {date,time,form,refresh:()=>ctx.refreshBookingChoices(form)};
+}
+
+test("preferred time offers valid half-hour slots and requires a choice only for a selected date",()=>{
+  const f=scheduleFixture("2026-11-28","15:30");
+  assert.equal(f.refresh(),null);
+  assert.equal(f.time.required,true);assert.equal(f.time.disabled,false);
+  assert.equal(f.time.value,"15:30");
+  assert.ok(f.time.options.filter(option=>option.value).every(option=>!option.disabled));
+  f.date.value="";f.refresh();
+  assert.equal(f.time.required,false);assert.equal(f.time.disabled,true);
+  assert.equal(f.time.value,"");assert.equal(f.time.validityText,"");
+});
+
+test("Cairo past slots are disabled and a stale choice clears without silently replacing the customer's time",()=>{
+  const f=scheduleFixture("2026-11-26","10:00");
+  f.refresh();
+  assert.equal(f.time.value,"");
+  assert.equal(f.time.options.find(option=>option.value==="14:00").disabled,true);
+  assert.equal(f.time.options.find(option=>option.value==="14:30").disabled,false);
+  f.time.value="14:30";assert.equal(f.refresh(),null);assert.equal(f.time.value,"14:30");
+  f.date.value="2026-11-28";f.time.value="10:00";f.refresh();
+  assert.equal(f.time.value,"10:00");assert.equal(f.time.options.find(option=>option.value==="10:00").disabled,false);
+});
+
+test("changing an unavailable booking date clears stale errors and restores future slot choices",()=>{
+  const f=scheduleFixture("2026-11-27","15:30");
+  assert.equal(f.refresh().code,"FRIDAY_CLOSED");
+  assert.match(f.date.validityText,/الجمعة/);
+  assert.ok(f.time.options.filter(option=>option.value).every(option=>option.disabled));
+  f.date.value="2026-11-28";f.refresh();
+  assert.equal(f.date.validityText,"");assert.equal(f.time.validityText,"");
+  assert.ok(f.time.options.filter(option=>option.value).every(option=>!option.disabled));
+});
+
 test("rate-limit response explains actual wait, disables retry and preserves values through expiry",async()=>{
   const f=fixture();
   f.setResponse(async()=>new Response(JSON.stringify({error:"انتظر",error_en:"Wait",code:"RATE_LIMITED",retryAfter:70}),{status:429,headers:{"Retry-After":"70"}}));

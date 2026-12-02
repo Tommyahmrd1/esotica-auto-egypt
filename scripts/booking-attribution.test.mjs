@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {fixture} from "./test-support.mjs";
 
-const mobile={bookingMode:"mobile",name:"Private test customer",phone:"01012345678",carBrand:"jaguar",region:"new-cairo"};
-const center={bookingMode:"center",name:"Private test customer",phone:"01012345678",carBrand:"range-rover",branch:"فرع التجمع الخامس",serviceType:"diagnostics"};
+const mobile={bookingMode:"mobile",name:"Private test customer",phone:"01012345678",carBrand:"jaguar",vehicleModel:"XF",year:"2024",region:"new-cairo"};
+const center={bookingMode:"center",name:"Private test customer",phone:"01012345678",carBrand:"range-rover",vehicleModel:"Sport",year:"2024",branch:"فرع التجمع الخامس",serviceType:"diagnostics"};
 const campaign={campaignSource:"fb",campaignMedium:"organic_social",campaignName:"Winter service",campaignContent:"villa-video",campaignId:"12345678901234567890",adsetId:"22345678901234567890",adId:"32345678901234567890",adName:"Jaguar villa",adsetName:"Cairo audience",postId:"42345678901234567890",postName:"Mobile service November",campaignStatus:"tagged",campaignLanding:"/booking",campaignReferrer:"www.facebook.com"};
 const mailEnv={RESEND_API_KEY:"re_isolated_booking_test",LEAD_ALERT_FROM:"alerts@example.test",LEAD_ALERT_TO:"team@example.test"};
 async function adminHeaders(f){
@@ -13,26 +13,26 @@ async function adminHeaders(f){
  return {cookie:response.headers.get("set-cookie").split(";")[0]};
 }
 
-test("mobile callback requests need no fabricated branch, model year or appointment and return a real reference",async t=>{
+test("mobile requests require vehicle details, need no fabricated branch or appointment and return a real reference",async t=>{
  const f=fixture(t),body={...mobile,...campaign,vehicleModel:"XF",branch:"فرع التجمع الخامس",serviceType:"maintenance"};
  const response=await f.post("booking",body);assert.equal(response.status,200);
  assert.equal((await response.json()).reference,"ES-B-1");
  const row=f.sqlite.prepare("SELECT * FROM bookings").get(),snapshot=JSON.parse(row.attribution_json);
  assert.equal(row.booking_mode,"mobile");assert.equal(row.car_brand,"jaguar");assert.equal(row.vehicle_model,"XF");assert.equal(row.car_model,"Jaguar XF");assert.equal(row.region,"new-cairo");
- assert.equal(row.branch,"");assert.equal(row.year,"");assert.equal(row.preferred_date,"");assert.equal(row.preferred_time,"");assert.equal(row.service_type,"mobile-service");
+ assert.equal(row.branch,"");assert.equal(row.year,mobile.year);assert.equal(row.preferred_date,"");assert.equal(row.preferred_time,"");assert.equal(row.service_type,"mobile-service");
  assert.equal(snapshot.campaignSource,"facebook");assert.equal(snapshot.campaignMedium,"organic_social");assert.equal(snapshot.adId,campaign.adId);assert.equal(snapshot.postId,campaign.postId);
  assert.ok(!row.attribution_json.includes(mobile.name));assert.ok(!row.attribution_json.includes(mobile.phone));assert.ok(!Object.hasOwn(snapshot,"visitor"));
  const duplicate=await f.post("booking",body);assert.equal(duplicate.status,200);assert.equal((await duplicate.json()).reference,undefined);
  assert.equal(f.count("bookings"),1);assert.equal(f.count("lead_marketing"),1);
 });
 
-test("centre callback requests preserve selected branch and service with optional vehicle and appointment details",async t=>{
+test("centre requests preserve the required vehicle, selected branch and service without requiring an appointment",async t=>{
  const f=fixture(t),response=await f.post("booking",center);assert.equal(response.status,200);
- const row=f.sqlite.prepare("SELECT * FROM bookings").get();assert.equal(row.booking_mode,"center");assert.equal(row.branch,center.branch);assert.equal(row.service_type,"diagnostics");assert.equal(row.region,"");assert.equal(row.car_model,"Range Rover");assert.equal(row.year,"");assert.equal(row.preferred_date,"");
+ const row=f.sqlite.prepare("SELECT * FROM bookings").get();assert.equal(row.booking_mode,"center");assert.equal(row.branch,center.branch);assert.equal(row.service_type,"diagnostics");assert.equal(row.region,"");assert.equal(row.car_model,"Range Rover Sport");assert.equal(row.vehicle_model,center.vehicleModel);assert.equal(row.year,center.year);assert.equal(row.preferred_date,"");
 });
 
-test("modern requests validate their mode, brand, area and optional values without weakening legacy requirements",async t=>{
- for(const [override,code] of [[{bookingMode:""},"INVALID_BOOKING_MODE"],[{bookingMode:"unknown"},"INVALID_BOOKING_MODE"],[{carBrand:"__proto__"},"INVALID_CAR_BRAND"],[{region:"outside"},"INVALID_REGION"],[{year:"20241"},"INVALID_YEAR"],[{preferredTime:"09:00"},"INVALID_TIME"],[{preferredDate:"2099-02-30"},"INVALID_DATE"],[{preferredDate:"2000-01-01"},"PAST_DATE"]]){
+test("modern requests validate their mode, brand, area and supplied values without weakening legacy requirements",async t=>{
+ for(const [override,code] of [[{bookingMode:""},"INVALID_BOOKING_MODE"],[{bookingMode:"unknown"},"INVALID_BOOKING_MODE"],[{carBrand:"__proto__"},"INVALID_CAR_BRAND"],[{region:"outside"},"INVALID_REGION"],[{year:"20241"},"INVALID_YEAR"],[{preferredTime:"09:00",preferredDate:"2099-01-20"},"INVALID_TIME"],[{preferredDate:"2099-02-30"},"INVALID_DATE"],[{preferredDate:"2000-01-01"},"PAST_DATE"]]){
   const f=fixture(t),response=await f.post("booking",{...mobile,...override});assert.equal(response.status,400,code);assert.equal((await response.json()).code,code);assert.equal(f.count("bookings"),0);
  }
  const f=fixture(t);
@@ -42,14 +42,43 @@ test("modern requests validate their mode, brand, area and optional values witho
  assert.equal(legacy.status,400);assert.equal((await legacy.json()).code,"INVALID_YEAR");
 });
 
+test("modern centre and mobile requests reject missing vehicle model or year with the relevant field",async t=>{
+ for(const booking of [mobile,center]){
+  for(const [override,code,field] of [[{vehicleModel:undefined},"INVALID_VEHICLE_MODEL","vehicleModel"],[{vehicleModel:""},"INVALID_VEHICLE_MODEL","vehicleModel"],[{vehicleModel:"   "},"INVALID_VEHICLE_MODEL","vehicleModel"],[{year:undefined},"INVALID_YEAR","year"],[{year:""},"INVALID_YEAR","year"]]){
+   const f=fixture(t),response=await f.post("booking",{...booking,...override});
+   assert.equal(response.status,400,`${booking.bookingMode}: ${code}`);
+   const error=await response.json();assert.equal(error.code,code);assert.equal(error.field,field);
+   assert.equal(f.count("bookings"),0);
+  }
+ }
+});
+
+test("an optional appointment accepts both blank or a valid date/time pair and rejects a half-completed choice",async t=>{
+ t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-11-23T12:00:00Z")});
+ for(const booking of [mobile,center]){
+  for(const [choice,code,field] of [[{preferredDate:"2026-11-24",preferredTime:""},"INVALID_TIME","preferredTime"],[{preferredDate:"",preferredTime:"10:30"},"INVALID_DATE","preferredDate"]]){
+   const f=fixture(t),response=await f.post("booking",{...booking,...choice});
+   assert.equal(response.status,400,`${booking.bookingMode}: ${code}`);
+   const error=await response.json();assert.equal(error.code,code);assert.equal(error.field,field);
+   assert.equal(f.count("bookings"),0);
+  }
+  for(const choice of [{preferredDate:"",preferredTime:""},{preferredDate:"2026-11-24",preferredTime:"10:30"}]){
+   const f=fixture(t),response=await f.post("booking",{...booking,...choice});
+   assert.equal(response.status,200,`${booking.bookingMode}: ${JSON.stringify(choice)}`);
+   const row=f.sqlite.prepare("SELECT preferred_date,preferred_time FROM bookings").get();
+   assert.equal(row.preferred_date,choice.preferredDate);assert.equal(row.preferred_time,choice.preferredTime);
+  }
+ }
+});
+
 test("provided appointment choices still use Cairo business rules while omitted choices remain optional",async t=>{
  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-11-23T12:00:00Z")});
  const f=fixture(t);
  const oldTime=await f.post("booking",{...center,preferredDate:"2026-11-23",preferredTime:"10:00"});
  assert.equal(oldTime.status,400);assert.equal((await oldTime.json()).code,"PAST_TIME");
  const friday=await f.post("booking",{...center,preferredDate:"2026-11-27"});assert.equal((await friday.json()).code,"FRIDAY_CLOSED");
- assert.equal((await f.post("booking",{...center,preferredDate:"2099-01-20"})).status,200);
- assert.equal((await f.post("booking",{...center,vehicleModel:"Sport",preferredTime:"10:30"})).status,200);
+ const valid=await f.post("booking",{...center,preferredDate:"2026-11-24",preferredTime:"10:30"});assert.equal(valid.status,200);
+ const row=f.sqlite.prepare("SELECT preferred_date,preferred_time FROM bookings").get();assert.equal(row.preferred_date,"2026-11-24");assert.equal(row.preferred_time,"10:30");
 });
 
 test("Meta object IDs stay strings, while unresolved macros and unsafe campaign labels are discarded",async t=>{

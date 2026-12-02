@@ -95,7 +95,7 @@ async function serveEnglishPage(req,env,url,page){
  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
 
-let analyticsSchemaPromise=null;
+const analyticsSchemaPromises=new WeakMap();
 const MARKETING_RETENTION_MS=90*24*60*60*1000;
 const MARKETING_EXTRA_COLUMNS=["campaign_id","adset_id","ad_id","ad_name","adset_name","post_id","post_name","campaign_status"];
 const MARKETING_SCHEMA=[
@@ -138,6 +138,7 @@ async function ensureColumns(env,table,columns){
 }
 async function initAnalyticsDB(env){
   if(!env.DB)throw new Error("Missing D1 binding: DB");
+  let analyticsSchemaPromise=analyticsSchemaPromises.get(env.DB);
   if(!analyticsSchemaPromise){
     analyticsSchemaPromise=(async()=>{await env.DB.batch([
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS site_visitors (
@@ -165,7 +166,8 @@ async function initAnalyticsDB(env){
     ]);
     await ensureColumns(env,"site_visitors",[["device_type","TEXT NOT NULL DEFAULT ''"],["browser","TEXT NOT NULL DEFAULT ''"],["os","TEXT NOT NULL DEFAULT ''"],["language","TEXT NOT NULL DEFAULT ''"],["country","TEXT NOT NULL DEFAULT ''"],["first_referrer","TEXT NOT NULL DEFAULT ''"],["page_views","INTEGER NOT NULL DEFAULT 0"]]);
     await ensureColumns(env,"site_visitor_months",[["page_views","INTEGER NOT NULL DEFAULT 0"]]);
-    })().catch(error=>{analyticsSchemaPromise=null;throw error});
+    })().catch(error=>{analyticsSchemaPromises.delete(env.DB);throw error});
+    analyticsSchemaPromises.set(env.DB,analyticsSchemaPromise);
   }
   return analyticsSchemaPromise;
 }
@@ -199,6 +201,14 @@ async function initDB(env){
  source_id TEXT NOT NULL DEFAULT '', source_page TEXT NOT NULL DEFAULT '',
  status TEXT NOT NULL DEFAULT 'new')`,
 ...MARKETING_SCHEMA,
+`CREATE TABLE IF NOT EXISTS crm_request_outbox (
+ request_type TEXT NOT NULL, request_id INTEGER NOT NULL, created_at INTEGER NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+ next_attempt_at INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0,
+ lease_token TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '',
+ synced_at INTEGER NOT NULL DEFAULT 0, match_json TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(request_type,request_id)) WITHOUT ROWID`,
+`CREATE INDEX IF NOT EXISTS idx_crm_request_due ON crm_request_outbox(status,next_attempt_at,lease_until)`,
 `CREATE TABLE IF NOT EXISTS email_alert_outbox (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  request_type TEXT NOT NULL, request_id INTEGER NOT NULL, created_at INTEGER NOT NULL,
@@ -350,6 +360,7 @@ const PUBLIC_FORM_ERRORS={
  INVALID_SERVICE_TYPE:["اختار نوع الخدمة من القائمة.","Choose a service type from the list."],
  INVALID_BOOKING_MODE:["اختار الحجز في المركز أو الخدمة المتنقلة.","Choose service at the centre or mobile service."],
  INVALID_CAR_BRAND:["اختار ماركة العربية من القائمة.","Choose a vehicle brand from the list."],
+ INVALID_VEHICLE_MODEL:["اكتب موديل العربية.","Enter your vehicle model."],
  INVALID_REGION:["اختار منطقة الخدمة من القائمة.","Choose a service area from the list."],
  INVALID_DATE:["اختار تاريخ حجز صحيحًا.","Choose a valid appointment date."],
  PAST_DATE:["لا يمكن اختيار تاريخ قديم. اختار تاريخًا من اليوم أو بعده.","Choose today or a future date; past dates cannot be booked."],
@@ -439,12 +450,14 @@ function requestMarketing(row){
  return sanitizedMarketing({campaignStatus:"unavailable"});
 }
 function adminRequestMarketing(row,type){
- const result={...row,marketing:requestMarketing(row),requestReference:requestReference(type,row.id)};
+ let crmResult=null;try{crmResult=cleanCRMResult(JSON.parse(row.crm_match_json||"null"),requestReference(type,row.id))}catch{}
+ const result={...row,marketing:requestMarketing(row),requestReference:requestReference(type,row.id),crm:{syncState:row.crm_sync_state||"not_queued",checkedAt:Number(row.crm_synced_at)||0,lastError:row.crm_last_error||"",result:crmResult}};
  delete result.attribution_json;
- for(const key of Object.keys(result))if(key.startsWith("marketing_"))delete result[key];
+ for(const key of Object.keys(result))if(key.startsWith("marketing_")||key.startsWith("crm_"))delete result[key];
  return result;
 }
 const MARKETING_JOIN_SELECT="l.campaign_source AS marketing_source,l.campaign_medium AS marketing_medium,l.campaign_name AS marketing_name,l.campaign_content AS marketing_content,l.campaign_term AS marketing_term,l.campaign_landing AS marketing_landing,l.campaign_referrer AS marketing_referrer,l.campaign_id AS marketing_campaign_id,l.adset_id AS marketing_adset_id,l.ad_id AS marketing_ad_id,l.ad_name AS marketing_ad_name,l.adset_name AS marketing_adset_name,l.post_id AS marketing_post_id,l.post_name AS marketing_post_name,l.campaign_status AS marketing_status";
+const CRM_JOIN_SELECT="q.status AS crm_sync_state,q.synced_at AS crm_synced_at,q.last_error AS crm_last_error,q.match_json AS crm_match_json";
 async function readMarketingJSON(req){
  const maxBytes=8192,declared=Number(req.headers.get("content-length"));
  if(Number.isFinite(declared)&&declared>maxBytes)return null;
@@ -523,10 +536,12 @@ async function savePublicRequest(env,guard,insertSQL,values,ctx,attribution){
      WHERE created_at<=?`).bind(guard.fingerprint,now,claimId,now-2*60*1000),
    env.DB.prepare(`${insertSQL} SELECT ${values.map(()=>"?").join(",")} WHERE EXISTS
      (SELECT 1 FROM form_submission_fingerprints WHERE fingerprint=? AND claim_id=?)`).bind(...values,guard.fingerprint,claimId),
-   // WITHOUT ROWID preserves last_insert_rowid() for the existing email outbox.
-   // changes() ties both records to the genuine lead insert in this transaction.
+   // Both auxiliary tables use WITHOUT ROWID, preserving the genuine lead ID
+   // through the changes()/last_insert_rowid() chain used by the email outbox.
    env.DB.prepare(`INSERT INTO lead_marketing(request_type,request_id,created_at,visitor_id,campaign_source,campaign_medium,campaign_name,campaign_content,campaign_term,campaign_landing,campaign_referrer,${MARKETING_EXTRA_COLUMNS.join(",")})
      SELECT ?,last_insert_rowid(),${Array(1+marketingValues(attribution).length).fill("?").join(",")} WHERE changes()>0`).bind(({booking:"bookings",parts:"parts",contact:"contacts"})[guard.type],now,...marketingValues(attribution)),
+   env.DB.prepare(`INSERT OR IGNORE INTO crm_request_outbox(request_type,request_id,created_at)
+     SELECT ?,last_insert_rowid(),? WHERE changes()>0`).bind(({booking:"bookings",parts:"parts",contact:"contacts"})[guard.type],now),
    ...(mailConfig?[env.DB.prepare(`INSERT OR IGNORE INTO email_alert_outbox(request_type,request_id,created_at,from_email,to_email)
      SELECT ?,last_insert_rowid(),?,?,? WHERE changes()>0`).bind(({booking:"bookings",parts:"parts",contact:"contacts"})[guard.type],now,mailConfig.from,mailConfig.to)]:[]),
    env.DB.prepare("DELETE FROM public_marketing_events WHERE created_at<?").bind(now-MARKETING_RETENTION_MS),
@@ -535,8 +550,80 @@ async function savePublicRequest(env,guard,insertSQL,values,ctx,attribution){
    env.DB.prepare("DELETE FROM form_rate_limits WHERE window_started<?").bind(now-24*60*60*1000)
  ]);
  const id=Number(results[1].meta?.changes)>0?Number(results[1].meta.last_row_id):null;
- if(id)scheduleEmailAlerts(env,ctx);
+ if(id){scheduleEmailAlerts(env,ctx);scheduleCRMBridge(env,ctx)}
  return id;
+}
+const CRM_INTAKE_URL="https://bgdfrfiihghajcfnpgrk.supabase.co/functions/v1/crm-website-intake";
+const CRM_ADMIN_URL="https://crm.esoticaegypt.com/#unifiedAdmin";
+const CRM_REQUEST_TABLES={bookings:"bookings",parts:"parts_requests",contacts:"contact_requests"};
+const CRM_WORKFLOW_STATUSES=new Set(["new","contacted","confirmed","completed","cancelled"]);
+const CRM_BRIDGE_CONFIG_CACHE=new WeakMap();
+async function crmBridgeConfig(env){
+ const explicit=env.CRM_WEBSITE_BRIDGE_KEY,session=env.ADMIN_SESSION_SECRET;
+ const cached=CRM_BRIDGE_CONFIG_CACHE.get(env);if(cached&&cached.explicit===explicit&&cached.session===session)return cached.config;
+ const config=(async()=>{
+  if(typeof explicit==="string"&&/^[\x21-\x7e]{32,256}$/.test(explicit))return {key:explicit};
+  // This purpose-specific credential cannot authenticate an administration
+  // session. The password is deliberately never used as a bridge credential.
+  // Rotating ADMIN_SESSION_SECRET also requires reseeding its bridge hash in CRM.
+  if(typeof session!=="string"||!session.trim()||new TextEncoder().encode(session).byteLength<32||session.length>4096)return null;
+  return {key:await sign("esotica-website-crm-intake:v1",session)};
+ })();
+ CRM_BRIDGE_CONFIG_CACHE.set(env,{explicit,session,config});return config;
+}
+function cleanCRMResult(value,reference){
+ if(!value||typeof value!=="object"||Array.isArray(value)||value.requestReference!==reference||typeof value.id!=="string"||!/^\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b$/i.test(value.id)||!CRM_WORKFLOW_STATUSES.has(value.status)||!Number.isSafeInteger(value.revision)||value.revision<1)return null;
+ const match=value.match;
+ if(!match||typeof match!=="object"||Array.isArray(match)||!new Set(["existing_customer","possible_match","possible_new"]).has(match.status)||!new Set(["phone","name","none"]).has(match.basis))return null;
+ const count=Number.isSafeInteger(match.count)&&match.count>=0?match.count:Array.isArray(match.candidates)?match.candidates.length:-1;
+ if(count<0||count>10000||(match.status==="existing_customer"&&(match.basis!=="phone"||count!==1))||(match.status==="possible_match"&&(match.basis==="none"||count<1))||(match.status==="possible_new"&&(match.basis!=="none"||count!==0)))return null;
+ return {id:value.id.toLowerCase(),requestReference:reference,match:{status:match.status,basis:match.basis,count},status:value.status,revision:value.revision};
+}
+function crmRequestPayload(row,type){
+ const value={requestReference:requestReference(type,row.id),requestType:type,createdAt:Number(row.created_at)||0,name:row.name||"",phone:row.phone||"",attribution:requestMarketing(row),status:CRM_WORKFLOW_STATUSES.has(row.status)?row.status:"new"};
+ const fields={carModel:"car_model",carBrand:"car_brand",vehicleModel:"vehicle_model",year:"year",bookingMode:"booking_mode",branch:"branch",region:"region",serviceType:"service_type",preferredDate:"preferred_date",preferredTime:"preferred_time",details:"details",vin:"vin",partCode:"part_code",quantity:"quantity",subject:"subject",message:"message",sourceType:"source_type",sourceLabel:"source_label",sourceId:"source_id",sourcePage:"source_page"};
+ for(const [key,column]of Object.entries(fields))value[key]=String(row[column]??"");
+ return value;
+}
+function scheduleCRMBridge(env,ctx){
+ if(typeof ctx?.waitUntil==="function")ctx.waitUntil(flushCRMBridge(env).catch(()=>{}));
+}
+async function flushCRMBridge(env){
+ const config=await crmBridgeConfig(env);if(!config)return;
+ await env.DB.prepare("UPDATE crm_request_outbox SET status='failed',last_error='attempts_exhausted',lease_until=0,lease_token='' WHERE status='pending' AND attempts>=8 AND lease_until<=?").bind(Date.now()).run();
+ for(let index=0;index<3;index++){
+  const now=Date.now(),token=crypto.randomUUID();
+  const item=await env.DB.prepare(`UPDATE crm_request_outbox SET attempts=attempts+1,lease_token=?,lease_until=?
+    WHERE (request_type,request_id)=(SELECT request_type,request_id FROM crm_request_outbox WHERE status='pending' AND attempts<8 AND next_attempt_at<=? AND lease_until<=? ORDER BY created_at,request_type,request_id LIMIT 1)
+    RETURNING request_type,request_id,attempts`).bind(token,now+60000,now,now).first();
+  if(!item)return;
+  const table=CRM_REQUEST_TABLES[item.request_type];
+  const row=table?await env.DB.prepare(`SELECT r.*,${MARKETING_JOIN_SELECT} FROM ${table} r LEFT JOIN lead_marketing l ON l.request_type=? AND l.request_id=r.id LEFT JOIN admin_request_meta m ON m.request_type=? AND m.request_id=r.id WHERE r.id=? AND COALESCE(m.deleted_at,0)=0`).bind(item.request_type,item.request_type,item.request_id).first():null;
+  if(!row){
+   await env.DB.prepare("UPDATE crm_request_outbox SET status='skipped',last_error='request_unavailable',lease_until=0,lease_token='' WHERE request_type=? AND request_id=? AND lease_token=?").bind(item.request_type,item.request_id,token).run();continue;
+  }
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+  let result=null,error="delivery_unavailable";
+  try{
+   const response=await fetch(CRM_INTAKE_URL,{method:"POST",redirect:"error",signal:controller.signal,headers:{"content-type":"application/json","x-esotica-bridge-key":config.key},body:JSON.stringify(crmRequestPayload(row,item.request_type))});
+   if(response.ok){result=cleanCRMResult(await readMarketingJSON(response),requestReference(item.request_type,item.request_id));if(!result)error="invalid_response"}
+   else error=response.status===429?"rate_limited":response.status>=500?"provider_unavailable":"provider_rejected";
+  }catch{error=controller.signal.aborted?"timeout":"delivery_unavailable"}finally{clearTimeout(timeout)}
+  if(result){
+   await env.DB.prepare("UPDATE crm_request_outbox SET status='synced',synced_at=?,match_json=?,last_error='',lease_until=0,lease_token='' WHERE request_type=? AND request_id=? AND lease_token=?").bind(Date.now(),JSON.stringify(result),item.request_type,item.request_id,token).run();
+  }else{
+   await env.DB.prepare("UPDATE crm_request_outbox SET status=?,next_attempt_at=?,last_error=?,lease_until=0,lease_token='' WHERE request_type=? AND request_id=? AND lease_token=?").bind(item.attempts>=8?"failed":"pending",Date.now()+Math.min(6*60*60*1000,60000*2**(item.attempts-1)),error,item.request_type,item.request_id,token).run();
+  }
+ }
+}
+async function backfillCRMRequests(env){
+ const now=Date.now(),results=await env.DB.batch(Object.entries(CRM_REQUEST_TABLES).map(([type,table])=>env.DB.prepare(`INSERT OR IGNORE INTO crm_request_outbox(request_type,request_id,created_at) SELECT ?,r.id,r.created_at FROM ${table} r LEFT JOIN admin_request_meta m ON m.request_type=? AND m.request_id=r.id WHERE COALESCE(m.deleted_at,0)=0`).bind(type,type)));
+ await env.DB.prepare("UPDATE crm_request_outbox SET status='pending',attempts=0,next_attempt_at=0,last_error='',lease_until=0,lease_token='' WHERE status IN ('pending','failed','skipped') AND lease_until<=?").bind(now).run();
+ return results.reduce((total,result)=>total+(Number(result.meta?.changes)||0),0);
+}
+async function crmBridgeStatus(env){
+ const row=await env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='synced' THEN 1 ELSE 0 END) AS synced,SUM(CASE WHEN status='skipped' THEN 1 ELSE 0 END) AS skipped,MAX(synced_at) AS last_success FROM crm_request_outbox").first();
+ return {configured:Boolean(await crmBridgeConfig(env)),pending:Number(row?.pending)||0,failed:Number(row?.failed)||0,synced:Number(row?.synced)||0,skipped:Number(row?.skipped)||0,lastSuccess:Number(row?.last_success)||0,url:CRM_ADMIN_URL};
 }
 function emailAlertConfig(env){
  const email=value=>typeof value==="string"&&value.length<=254&&/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(value);
@@ -742,15 +829,17 @@ async function handleAPI(req,env,url,ctx){
    const modern=Object.hasOwn(d,"bookingMode"),bookingMode=modern?clean(d.bookingMode,20):"",carBrand=modern?clean(d.carBrand,40):"",vehicleModel=modern?clean(d.vehicleModel,80):"",region=modern&&bookingMode==="mobile"?clean(d.region,40):"";
    if(modern&&!new Set(["center","mobile"]).has(bookingMode))return publicFormError("INVALID_BOOKING_MODE","bookingMode");
    if(modern&&!Object.hasOwn(BOOKING_CAR_BRANDS,carBrand))return publicFormError("INVALID_CAR_BRAND","carBrand");
+   if(modern&&!vehicleModel)return publicFormError("INVALID_VEHICLE_MODEL","vehicleModel");
    const name=clean(d.name,80),phone=normalizePublicPhone(d.phone),carModel=modern?clean([BOOKING_CAR_BRANDS[carBrand],vehicleModel].filter(Boolean).join(" "),160):clean(d.carModel,80),year=clean(normalizePublicDigits(d.year),modern?20:4),branch=bookingMode==="mobile"?"":clean(d.branch,100),serviceType=bookingMode==="mobile"?"mobile-service":clean(d.serviceType,40),preferredDate=clean(normalizePublicDigits(d.preferredDate),20),preferredTime=clean(normalizePublicDigits(d.preferredTime),10),details=clean(d.details,700),source=leadSource(d);
    if(!name||!carModel)return publicFormError("INVALID_FIELDS",!name?"name":"carModel");
    if(!phone)return publicFormError("INVALID_PHONE","phone");
-   if((!modern||year)&&!validYear(year))return publicFormError("INVALID_YEAR","year");
+   if(!validYear(year))return publicFormError("INVALID_YEAR","year");
    if(bookingMode==="mobile"&&!BOOKING_REGIONS.has(region))return publicFormError("INVALID_REGION","region");
    if(bookingMode!=="mobile"&&!BOOKING_BRANCHES.has(branch))return publicFormError("INVALID_BRANCH","branch");
    if(!BOOKING_SERVICE_TYPES.has(serviceType)||(bookingMode==="center"&&serviceType==="mobile-service"))return publicFormError("INVALID_SERVICE_TYPE","serviceType");
-   if((!modern||preferredTime)&&!validTime(preferredTime))return publicFormError("INVALID_TIME","preferredTime");
-   if(!modern||preferredDate){const dateError=validateBookingDate(preferredDate,preferredTime);if(dateError)return publicFormError(dateError,dateError==="PAST_TIME"?"preferredTime":"preferredDate")}
+   if(modern&&preferredTime&&!preferredDate)return publicFormError("INVALID_DATE","preferredDate");
+   if(!modern||preferredDate){const dateError=validateBookingDate(preferredDate,validTime(preferredTime)?preferredTime:"");if(dateError)return publicFormError(dateError,dateError==="PAST_TIME"?"preferredTime":"preferredDate")}
+   if((!modern||preferredDate||preferredTime)&&!validTime(preferredTime))return publicFormError("INVALID_TIME","preferredTime");
    const guard=await guardPublicForm(req,env,"booking",d,{name,phone,carModel,year,branch,serviceType,preferredDate,preferredTime,details,source,...(modern?{bookingMode,carBrand,vehicleModel,region}:{})});
    if(guard.limited)return publicFormError("RATE_LIMITED",null,429,{retryAfter:guard.retryAfter});
    const savedId=await savePublicRequest(env,guard,"INSERT INTO bookings(created_at,name,phone,car_model,year,branch,service_type,preferred_date,preferred_time,details,source_type,source_label,source_id,source_page,status,booking_mode,car_brand,vehicle_model,region)",[Date.now(),name,phone,carModel,year,branch,serviceType,preferredDate,preferredTime,details,source.type,source.label,source.id,source.page,"new",bookingMode,carBrand,vehicleModel,region],ctx,marketingAttribution(d,req,"/booking"));
@@ -807,6 +896,15 @@ async function handleAPI(req,env,url,ctx){
    await env.DB.prepare("UPDATE email_alert_outbox SET status='pending',attempts=0,next_attempt_at=0,last_error='' WHERE status<>'sent' AND lease_until<=? AND created_at>=?").bind(Date.now(),Date.now()-23*60*60*1000).run();
    scheduleEmailAlerts(env,ctx);return json({ok:true,message:"تمت جدولة إعادة المحاولة للرسائل المعلقة فقط."});
  }
+ if(p==="/api/admin/crm-sync"&&(req.method==="GET"||req.method==="POST")){
+   if(!(await auth(req,env)))return bad("غير مصرح.",401);
+   await initDB(env);
+   const config=await crmBridgeConfig(env);
+   if(req.method==="POST"&&!config)return bad("ربط صفحة الطلبات الموحدة غير مهيأ بعد.",503);
+   const queued=req.method==="POST"?await backfillCRMRequests(env):0;
+   const status=await crmBridgeStatus(env);scheduleCRMBridge(env,ctx);
+   return json({...status,...(req.method==="POST"?{ok:true,queued,message:"تمت جدولة مزامنة الطلبات وإعادة المحاولات غير المكتملة."}:config?{bridgeKeyHash:await sha256(config.key)}:{})});
+ }
  if(p==="/api/admin/lead-alerts"&&req.method==="GET"){
    if(!(await auth(req,env)))return bad("غير مصرح.",401);
    await initDB(env);
@@ -832,13 +930,13 @@ async function handleAPI(req,env,url,ctx){
    if(!(await auth(req,env)))return bad("غير مصرح.",401);
    await initDB(env);
    const [b,parts,c,trashCount]=await env.DB.batch([
-     env.DB.prepare(`SELECT b.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT} FROM bookings b LEFT JOIN admin_request_meta m ON m.request_type='bookings' AND m.request_id=b.id LEFT JOIN lead_marketing l ON l.request_type='bookings' AND l.request_id=b.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY b.created_at DESC LIMIT 500`),
-     env.DB.prepare(`SELECT p.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT} FROM parts_requests p LEFT JOIN admin_request_meta m ON m.request_type='parts' AND m.request_id=p.id LEFT JOIN lead_marketing l ON l.request_type='parts' AND l.request_id=p.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY p.created_at DESC LIMIT 500`),
-     env.DB.prepare(`SELECT c.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT} FROM contact_requests c LEFT JOIN admin_request_meta m ON m.request_type='contacts' AND m.request_id=c.id LEFT JOIN lead_marketing l ON l.request_type='contacts' AND l.request_id=c.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY c.created_at DESC LIMIT 500`),
+     env.DB.prepare(`SELECT b.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT},${CRM_JOIN_SELECT} FROM bookings b LEFT JOIN admin_request_meta m ON m.request_type='bookings' AND m.request_id=b.id LEFT JOIN lead_marketing l ON l.request_type='bookings' AND l.request_id=b.id LEFT JOIN crm_request_outbox q ON q.request_type='bookings' AND q.request_id=b.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY b.created_at DESC LIMIT 500`),
+     env.DB.prepare(`SELECT p.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT},${CRM_JOIN_SELECT} FROM parts_requests p LEFT JOIN admin_request_meta m ON m.request_type='parts' AND m.request_id=p.id LEFT JOIN lead_marketing l ON l.request_type='parts' AND l.request_id=p.id LEFT JOIN crm_request_outbox q ON q.request_type='parts' AND q.request_id=p.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY p.created_at DESC LIMIT 500`),
+     env.DB.prepare(`SELECT c.*,COALESCE(m.note,'') AS admin_note,${MARKETING_JOIN_SELECT},${CRM_JOIN_SELECT} FROM contact_requests c LEFT JOIN admin_request_meta m ON m.request_type='contacts' AND m.request_id=c.id LEFT JOIN lead_marketing l ON l.request_type='contacts' AND l.request_id=c.id LEFT JOIN crm_request_outbox q ON q.request_type='contacts' AND q.request_id=c.id WHERE COALESCE(m.deleted_at,0)=0 ORDER BY c.created_at DESC LIMIT 500`),
      env.DB.prepare("SELECT COUNT(*) AS total FROM admin_request_meta WHERE deleted_at>0")
    ]);
-   const traffic=await trafficSnapshot(env);
-   return json({bookings:(b.results||[]).map(row=>adminRequestMarketing(row,"bookings")),parts:(parts.results||[]).map(row=>adminRequestMarketing(row,"parts")),contacts:(c.results||[]).map(row=>adminRequestMarketing(row,"contacts")),trashCount:Number(trashCount.results?.[0]?.total||0),traffic});
+   const traffic=await trafficSnapshot(env),crmSync=await crmBridgeStatus(env);scheduleCRMBridge(env,ctx);
+   return json({bookings:(b.results||[]).map(row=>adminRequestMarketing(row,"bookings")),parts:(parts.results||[]).map(row=>adminRequestMarketing(row,"parts")),contacts:(c.results||[]).map(row=>adminRequestMarketing(row,"contacts")),trashCount:Number(trashCount.results?.[0]?.total||0),traffic,crmSync});
  }
  if(p==="/api/admin/site-settings"&&req.method==="GET"){
    if(!(await auth(req,env)))return bad("غير مصرح.",401);

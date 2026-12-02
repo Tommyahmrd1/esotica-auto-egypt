@@ -94,7 +94,7 @@ async function load(){
  const r=await fetch("/api/admin/dashboard",{cache:"no-store"});
  if(r.status===401||r.status===403){showLogin();return}
  const j=await r.json(); if(!r.ok){alert(j.error||"تعذر تحميل البيانات");return}
- state.data=j;showDash();render();void refreshEmailAlertStatus();
+ state.data=j;showDash();render();renderCRMBridgeStatus(j.crmSync);void refreshEmailAlertStatus();
 }
 $("#loginForm").addEventListener("submit",async e=>{
  e.preventDefault();const m=$("#loginMsg");m.textContent="جاري الدخول...";
@@ -125,6 +125,31 @@ $("#retryEmailAlerts")?.addEventListener("click",async()=>{
   if(!response.ok)$("#emailAlertDetail").textContent="تعذر جدولة إعادة المحاولة. راجع إعداد خدمة البريد.";
   else await refreshEmailAlertStatus();
  }catch{$("#emailAlertDetail").textContent="تعذر الاتصال. حاول مرة أخرى."}finally{button.disabled=false}
+});
+function renderCRMBridgeStatus(status={}){
+ const title=$("#crmSyncStatus"),detail=$("#crmSyncDetail"),button=$("#syncCrmRequests");if(!title||!detail||!button)return;
+ title.textContent=status.configured?"مزامنة الطلبات مع صفحة السيستم الموحدة":"ربط الطلبات بالسيستم غير مفعّل بعد";
+ detail.textContent=status.configured?`تمت المزامنة: ${adminNumber.format(status.synced||0)} · في الانتظار: ${adminNumber.format(status.pending||0)} · تحتاج إعادة المحاولة: ${adminNumber.format(status.failed||0)}. نتيجة فحص العميل تظهر مع الطلب بعد المزامنة.`:"لا توجد نتيجة مؤكدة لفحص العميل حتى يكتمل الربط. الطلب محفوظ في الموقع ويمكن متابعته هنا.";
+ button.disabled=!status.configured;
+}
+let crmStatusRefreshing=false;
+async function refreshCRMBridgeStatus(){
+ if(crmStatusRefreshing||$("#dashView")?.classList.contains("hidden"))return;
+ crmStatusRefreshing=true;
+ try{
+  const response=await fetch("/api/admin/crm-sync",{cache:"no-store"});if(!response.ok)return;
+  const status=await response.json(),previous=state.data?.crmSync;state.data=state.data||{};state.data.crmSync=status;renderCRMBridgeStatus(status);
+  if(previous&&(previous.synced!==status.synced||previous.failed!==status.failed))await load();
+ }catch{const detail=$("#crmSyncDetail");if(detail)detail.textContent="تعذر تحديث حالة الربط. نتيجة فحص العميل غير متاحة حاليًا."}finally{crmStatusRefreshing=false}
+}
+$("#syncCrmRequests")?.addEventListener("click",async()=>{
+ const button=$("#syncCrmRequests"),detail=$("#crmSyncDetail");button.disabled=true;
+ try{
+  const response=await fetch("/api/admin/crm-sync",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  if(!response.ok){if(detail)detail.textContent="تعذر بدء المزامنة. راجع ربط السيستم وحاول مرة أخرى.";return}
+  if(detail)detail.textContent="تمت جدولة المزامنة؛ الطلبات المحفوظة لن تُكرر في السيستم.";
+  await load();
+ }catch{if(detail)detail.textContent="تعذر الاتصال. الطلبات المحفوظة ما زالت موجودة ويمكن إعادة المحاولة."}finally{button.disabled=!state.data?.crmSync?.configured}
 });
 async function pollLeadAlerts(){
  if(leadAlertPolling||$("#dashView").classList.contains("hidden"))return;
@@ -157,7 +182,7 @@ $("#enableBrowserAlerts")?.addEventListener("click",async()=>{
  button.disabled=permission==="granted";
 });
 if("Notification" in window&&Notification.permission==="granted"){$("#enableBrowserAlerts").textContent="التنبيهات مفعلة";$("#enableBrowserAlerts").disabled=true}
-window.setInterval(()=>{void pollLeadAlerts();void refreshEmailAlertStatus()},30000);
+window.setInterval(()=>{void pollLeadAlerts();void refreshEmailAlertStatus();void refreshCRMBridgeStatus()},30000);
 async function refreshTraffic(){
  if($("#dashView").classList.contains("hidden"))return;
  try{
@@ -277,7 +302,7 @@ function adminMarketingLines(row){
   if(!m||m.campaignStatus==="unavailable")return ["مصدر الزيارة غير متاح"];
   if(m.campaignStatus==="disabled")return ["قياس المصدر غير مفعّل"];
   const source=({facebook:"فيسبوك",instagram:"إنستجرام",direct:"دخول مباشر",search:"بحث",social:"وسائل التواصل",referral:"إحالة"})[m.campaignSource]||m.campaignSource||"مصدر الزيارة غير متاح";
-  const medium=({paid_social:"مدفوع بحسب الرابط",paid:"مدفوع بحسب الرابط",cpc:"مدفوع بحسب الرابط",ppc:"مدفوع بحسب الرابط",organic_social:"عضوي",organic:"عضوي"})[m.campaignMedium]||m.campaignMedium;
+  const medium=({paid_social:"إعلان ممول بحسب الرابط",paid:"إعلان ممول بحسب الرابط",cpc:"إعلان ممول بحسب الرابط",ppc:"إعلان ممول بحسب الرابط",organic_social:"منشور مجاني",organic:"منشور مجاني"})[m.campaignMedium]||m.campaignMedium;
   return [[source,medium].filter(Boolean).join(" — "),m.campaignName?`الحملة: ${m.campaignName}`:"",m.campaignId?`رقم الحملة: ${m.campaignId}`:"",m.adsetName?`المجموعة: ${m.adsetName}`:"",m.adsetId?`رقم المجموعة: ${m.adsetId}`:"",m.adName?`الإعلان: ${m.adName}`:"",m.adId?`رقم الإعلان: ${m.adId}`:"",m.postName?`المنشور: ${m.postName}`:"",m.postId?`رقم المنشور: ${m.postId}`:""].filter(Boolean);
 }
 function bookingModeName(value){return ({mobile:"خدمة متنقلة",center:"في المركز"})[value]||""}
@@ -293,6 +318,19 @@ function adminLeadSourceBadge(row){
   const internal=row?.source_type&&row.source_type!=="direct"?`${ADMIN_SOURCE_NAMES[row.source_type]||"مصدر داخلي"}${row.source_label?` — ${row.source_label}`:""}`:"";
   return `<span class="lead-source-badge is-${safeType}"><small>مصدر الطلب</small><strong>${esc(first)}</strong>${[...rest,internal].filter(Boolean).map(line=>`<small>${esc(line)}</small>`).join("")}</span>`;
 }
+function adminCRMMatchText(row){
+ const crm=row?.crm,match=crm?.result?.match;
+ if(crm?.syncState==="synced"&&match){
+  if(match.status==="existing_customer"&&match.basis==="phone"&&match.count===1)return "عميل حالي — تطابق رقم الهاتف";
+  if(match.status==="possible_match")return match.basis==="phone"?"أكثر من سجل بنفس الرقم — يحتاج مراجعة":"اسم مشابه لعميل مسجل — يحتاج مراجعة";
+  if(match.status==="possible_new")return "ممكن يكون عميل جديد — لا يوجد تطابق مسجل";
+ }
+ if(!state.data?.crmSync?.configured)return "فحص العميل غير متاح — الربط غير مفعّل";
+ if(crm?.syncState==="failed"||crm?.syncState==="skipped")return "تعذر فحص العميل — يحتاج إعادة المحاولة";
+ if(crm?.lastError)return "فحص العميل غير متاح مؤقتًا — ستتم إعادة المحاولة";
+ return "في انتظار فحص العميل في السيستم";
+}
+function adminCRMMatchBadge(row){return `<small class="lead-source-badge">${esc(adminCRMMatchText(row))}</small>`}
 
 function renderTable(){
  const t=state.tab, rows=filteredAdminRows();
@@ -301,13 +339,13 @@ function renderTable(){
  let head="", body="";
  if(t==="bookings"){
   head="<th>#</th><th>العميل</th><th>الهاتف</th><th>السيارة</th><th>الفرع</th><th>الخدمة</th><th>الموعد</th><th>التفاصيل</th><th>مصدر الطلب</th><th>الحالة</th><th></th>";
-  body=rows.map(x=>`<tr><td>${x.id}<br><small>${esc(x.requestReference||"")}</small></td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small></td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.car_model)}${x.year?` / ${esc(x.year)}`:""}</td><td>${x.booking_mode==="mobile"?`${esc(bookingModeName(x.booking_mode))}<br><small>${esc(bookingRegionName(x.region))}</small>`:esc(x.branch)}</td><td>${esc(bookingServiceName(x.service_type))}</td><td>${esc(x.preferred_date||"يتحدد بعد التواصل")}<br><small dir="ltr">${esc(x.preferred_time||"—")}</small></td><td>${esc(x.details)}</td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("bookings",x.id,x.status)}</td><td>${adminDetailsButton("bookings",x.id)}</td></tr>`).join("");
+  body=rows.map(x=>`<tr><td>${x.id}<br><small>${esc(x.requestReference||"")}</small></td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small>${adminCRMMatchBadge(x)}</td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.car_model)}${x.year?` / ${esc(x.year)}`:""}</td><td>${x.booking_mode==="mobile"?`${esc(bookingModeName(x.booking_mode))}<br><small>${esc(bookingRegionName(x.region))}</small>`:esc(x.branch)}</td><td>${esc(bookingServiceName(x.service_type))}</td><td>${esc(x.preferred_date||"يتحدد بعد التواصل")}<br><small dir="ltr">${esc(x.preferred_time||"—")}</small></td><td>${esc(x.details)}</td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("bookings",x.id,x.status)}</td><td>${adminDetailsButton("bookings",x.id)}</td></tr>`).join("");
  }else if(t==="parts"){
   head="<th>#</th><th>العميل</th><th>الهاتف</th><th>السيارة</th><th>VIN</th><th>القطعة</th><th>مصدر الطلب</th><th>الحالة</th><th></th>";
-  body=rows.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small></td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.car_model)} / ${esc(x.year)}</td><td dir="ltr">${esc(x.vin)}</td><td>${esc(x.details)}<br><small>${esc(x.part_code||"")}</small></td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("parts",x.id,x.status)}</td><td>${adminDetailsButton("parts",x.id)}</td></tr>`).join("");
+  body=rows.map(x=>`<tr><td>${x.id}<br><small>${esc(x.requestReference||"")}</small></td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small>${adminCRMMatchBadge(x)}</td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.car_model)} / ${esc(x.year)}</td><td dir="ltr">${esc(x.vin)}</td><td>${esc(x.details)}<br><small>${esc(x.part_code||"")}</small></td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("parts",x.id,x.status)}</td><td>${adminDetailsButton("parts",x.id)}</td></tr>`).join("");
  }else{
   head="<th>#</th><th>العميل</th><th>الهاتف</th><th>الموضوع</th><th>الرسالة</th><th>مصدر الطلب</th><th>الحالة</th><th></th>";
-  body=rows.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small></td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.subject)}</td><td>${esc(x.message)}</td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("contacts",x.id,x.status)}</td><td>${adminDetailsButton("contacts",x.id)}</td></tr>`).join("");
+  body=rows.map(x=>`<tr><td>${x.id}<br><small>${esc(x.requestReference||"")}</small></td><td>${esc(x.name)}<br><small>${date(x.created_at)}</small>${adminCRMMatchBadge(x)}</td><td dir="ltr">${esc(x.phone)}</td><td>${esc(x.subject)}</td><td>${esc(x.message)}</td><td>${adminLeadSourceBadge(x)}</td><td>${statusSelect("contacts",x.id,x.status)}</td><td>${adminDetailsButton("contacts",x.id)}</td></tr>`).join("");
  }
  $("#tableWrap").innerHTML=`<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
  document.querySelectorAll(".status").forEach(s=>s.addEventListener("change",async e=>{
@@ -404,7 +442,7 @@ openAdminDetails=function(type,id){
   const row=(state.data?.[type]||[]).find(x=>Number(x.id)===Number(id));if(!row)return;
   const labels={id:"رقم الطلب",requestReference:"مرجع الطلب",created_at:"تاريخ الإنشاء",name:"اسم العميل",phone:"الهاتف",car_model:"السيارة / الموديل",year:"السنة",booking_mode:"مكان الخدمة",region:"منطقة الخدمة",vehicle_model:"موديل العربية",branch:"الفرع",service_type:"نوع الخدمة",preferred_date:"التاريخ المفضل",preferred_time:"الوقت المفضل",details:"التفاصيل",vin:"VIN",part_code:"كود القطعة",quantity:"الكمية",subject:"الموضوع",message:"الرسالة",status:"الحالة",source_type:"نوع المصدر",source_label:"اسم العرض / الحدث / الخدمة",source_id:"رقم العرض / الحدث",source_page:"الصفحة الأصلية"};
   const body=$("#adminModalBody");
-  body.innerHTML=`<div class="request-source-panel"><small>مصدر الطلب</small><strong>${esc(adminLeadSourceText(row))}</strong>${row.source_page?`<span dir="ltr">${esc(row.source_page)}</span>`:""}</div>`+Object.entries(row).filter(([k])=>labels[k]).map(([k,v])=>`<div class="detail-row"><span>${labels[k]}</span><strong ${["phone","vin","source_page","requestReference"].includes(k)?'dir="ltr"':""}>${esc(k==="created_at"?date(v):k==="service_type"?bookingServiceName(v):k==="booking_mode"?bookingModeName(v):k==="region"?bookingRegionName(v):v)}</strong></div>`).join("")+
+  body.innerHTML=`<div class="request-source-panel"><small>مصدر الطلب</small><strong>${esc(adminLeadSourceText(row))}</strong>${row.source_page?`<span dir="ltr">${esc(row.source_page)}</span>`:""}</div><div class="request-source-panel"><small>فحص العميل في السيستم</small><strong>${esc(adminCRMMatchText(row))}</strong>${row.crm?.checkedAt?`<small>وقت الفحص: ${esc(date(row.crm.checkedAt))}</small>`:""}<a href="https://crm.esoticaegypt.com/#unifiedAdmin" target="_blank" rel="noopener">متابعة الطلب في الصفحة الموحدة</a></div>`+Object.entries(row).filter(([k])=>labels[k]).map(([k,v])=>`<div class="detail-row"><span>${labels[k]}</span><strong ${["phone","vin","source_page","requestReference"].includes(k)?'dir="ltr"':""}>${esc(k==="created_at"?date(v):k==="service_type"?bookingServiceName(v):k==="booking_mode"?bookingModeName(v):k==="region"?bookingRegionName(v):v)}</strong></div>`).join("")+
     `<div class="request-note-box"><label>ملاحظة إدارية<textarea id="requestAdminNote" rows="4" maxlength="3000">${esc(row.admin_note||"")}</textarea></label><p id="requestNoteMsg" class="form-msg"></p></div>
      <div class="modal-actions"><button id="saveRequestNote" class="tool-btn tool-primary" type="button">حفظ الملاحظة</button><button id="deleteRequest" class="tool-btn danger" type="button">نقل للمحذوفات</button></div>`;
   $("#adminModal").classList.remove("hidden");
