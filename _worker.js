@@ -1138,6 +1138,7 @@ export default{
      primary.port="";
      return Response.redirect(primary.toString(),308);
    }
+   if(url.pathname==='/rewards'||url.pathname.startsWith('/rewards/'))return rewards27(req,env,url);
    const english=englishPage(url);
    if(english&&(req.method==="GET"||req.method==="HEAD"))return serveEnglishPage(req,env,url,english);
    if((url.pathname==="/en"||url.pathname.startsWith("/en/"))&&!english)return new Response("Page not found",{status:404,headers:{"content-type":"text/plain; charset=utf-8"}});
@@ -1160,3 +1161,108 @@ export default{
    }
  }
 }
+
+// Esotica Rewards 2027: isolated campaign data, same administrator session.
+const rewards27=(()=>{
+const EXPIRES=Date.parse('2027-02-01T00:00:00+02:00'), WEEK=7*86400000
+const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
+const bad=(error,status=400)=>json({error},status)
+const rand=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,'0')).join('')
+const phone=s=>{
+ let v=String(s??'').trim().replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/[\s()+-]/g,'').replace(/^(?:00)?20(?=1)/,'0').replace(/^1(?=\d{9}$)/,'01')
+ return /^01[0125]\d{8}$/.test(v)?v:''
+}
+function result(r){
+ const p=r.position
+ if(!p||!r.opened)return {}
+ const [tier,i]=p===1?['G',1]:p<=5?['S',p-1]:p<=65?['F',p-5]:['L',p-65]
+ return {tier,code:'ESO-2027-'+tier+String(i).padStart(3,'0')+'-'+r.serial}
+}
+async function api(req,env,now=Date.now()){
+ const path=new URL(req.url).pathname
+ if(req.method!=='POST'||req.headers.get('content-type')!=='application/json'||(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin))return bad('طلب غير مسموح',403)
+ const body=await req.text()
+ if(body.length>600000)return bad('الملف كبير جدًا')
+ const b=JSON.parse(body)
+ if(!b||typeof b!=='object')return bad('طلب غير صالح')
+ const db=env.DB,sql=(q,...args)=>db.prepare(q).bind(...args)
+ const settings=async()=>await sql('SELECT whatsapp,address,map FROM esotica_rewards27_settings WHERE id=1').first()||{}
+ if(path==='/rewards/api/admin'){
+  const authorized=await auth(req,env)
+  if(!authorized)return bad('الدخول متاح لمسؤول الحملة فقط.',403)
+  await db.batch(["CREATE TABLE IF NOT EXISTS esotica_rewards27_customers (\n phone TEXT PRIMARY KEY NOT NULL,\n customer_id TEXT UNIQUE NOT NULL,\n name TEXT NOT NULL,\n token TEXT UNIQUE NOT NULL,\n serial TEXT UNIQUE NOT NULL,\n position INTEGER UNIQUE,\n sent INTEGER, visited INTEGER, opened INTEGER, booked INTEGER, confirmed INTEGER, used INTEGER,\n CHECK(sent IS NULL OR position IS NOT NULL),\n CHECK(opened IS NULL OR sent IS NOT NULL),\n CHECK(used IS NULL OR opened IS NOT NULL)\n);","CREATE TABLE IF NOT EXISTS esotica_rewards27_settings (\n id INTEGER PRIMARY KEY CHECK(id=1),\n whatsapp TEXT NOT NULL, address TEXT NOT NULL, map TEXT NOT NULL\n);"].map(q=>db.prepare(q).bind()))
+  const {action,token}=b
+  let message=''
+  if(action==='import'){
+   if(!Array.isArray(b.rows)||!b.rows.length||b.rows.length>5000)return bad('اختر من ١ إلى ٥٠٠٠ سجل')
+   if(await sql('SELECT 1 FROM esotica_rewards27_customers WHERE position IS NOT NULL LIMIT 1').first())return bad('تم تثبيت السحب بالفعل')
+   const rows=[],seen=new Set(),ids=new Set()
+   for(const x of b.rows){
+    const p=phone(x.phone),id=String(x.id||p).trim()||p
+    if(!p||id.length>80||seen.has(p)||ids.has(id))continue
+    seen.add(p);ids.add(id)
+    rows.push({phone:p,id,name:String(x.name||'').trim().slice(0,100),token:btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll('+','-').replaceAll('/','_').slice(0,22),serial:rand(8).toUpperCase()})
+   }
+   if(!rows.length)return bad('لا توجد أرقام موبايل مصرية صالحة')
+   const batches=[]
+   for(let i=0;i<rows.length;i+=100)batches.push(sql(`INSERT OR IGNORE INTO esotica_rewards27_customers(phone,customer_id,name,token,serial)
+    SELECT value->>'phone',value->>'id',value->>'name',value->>'token',value->>'serial' FROM json_each(?)
+    WHERE NOT EXISTS(SELECT 1 FROM esotica_rewards27_customers WHERE position IS NOT NULL)`,JSON.stringify(rows.slice(i,i+100))))
+   const count=(await db.batch(batches)).reduce((a,r)=>a+r.meta.changes,0)
+   message='تمت إضافة '+count+' • مكرر أو غير صالح '+(b.rows.length-count)
+  }else if(action==='remove'){
+   await sql('DELETE FROM esotica_rewards27_customers WHERE token=? AND position IS NULL',token).run()
+  }else if(action==='draw'){
+   const change=await sql(`WITH ranked AS MATERIALIZED (SELECT phone,row_number() OVER(ORDER BY random()) n FROM esotica_rewards27_customers)
+    UPDATE esotica_rewards27_customers SET position=(SELECT n FROM ranked WHERE ranked.phone=esotica_rewards27_customers.phone)
+    WHERE position IS NULL AND (SELECT count(*) FROM ranked)=? AND (SELECT count(*) FROM ranked)>=65
+    AND NOT EXISTS (SELECT 1 FROM esotica_rewards27_customers WHERE position IS NOT NULL)`,b.count).run()
+   if(!change.meta.changes)return bad('راجع القائمة. يلزم ٦٥ عميلًا على الأقل ولا يمكن إعادة التوزيع.')
+   message='تم تثبيت التوزيع العشوائي لكل الدعوات.'
+  }else if(action==='settings'){
+   const map=String(b.map||'').trim(),wa=phone(b.whatsapp)
+   if(b.whatsapp&&!wa)return bad('رقم واتساب غير صحيح')
+   if(map&&!/^https:\/\/(maps\.app\.goo\.gl\/|goo\.gl\/maps\/|(?:www\.)?google\.com(?:\.eg)?\/maps|maps\.google\.com\/)/i.test(map))return bad('أدخل رابط خرائط جوجل صحيحًا')
+   await sql('INSERT OR REPLACE INTO esotica_rewards27_settings VALUES(1,?,?,?)',wa?'2'+wa:'',String(b.address||'').slice(0,250),map.slice(0,900)).run()
+   message='تم حفظ بيانات الفرع'
+  }else if(action==='activate'){
+   if(now>=EXPIRES||!Array.isArray(b.tokens)||!b.tokens.length||b.tokens.length>5000)return bad('راجع الدعوات المحددة')
+   const changes=await sql('UPDATE esotica_rewards27_customers SET sent=? WHERE position IS NOT NULL AND sent IS NULL AND token IN (SELECT value FROM json_each(?))',now,JSON.stringify(b.tokens)).run()
+   message='تم تفعيل '+changes.meta.changes+' دعوة. صدّر القائمة وأرسل الروابط بنفسك.'
+  }else if(['send','redeem','confirm'].includes(action)){
+   if(now>=EXPIRES)return bad('انتهت الحملة')
+   const row=await sql('SELECT * FROM esotica_rewards27_customers WHERE token=?',token).first()
+   if(!row?.position)return bad('لم يتم تثبيت السحب')
+   if(action==='redeem'&&(!row.opened||phone(b.phone)!==row.phone||String(b.code).trim().toUpperCase()!==result(row).code))return bad('الكود أو رقم الموبايل غير مطابق')
+   const q={send:'sent=? WHERE token=? AND sent IS NULL',redeem:'used=? WHERE token=? AND used IS NULL AND opened IS NOT NULL',confirm:'confirmed=? WHERE token=? AND booked IS NOT NULL AND confirmed IS NULL AND used IS NULL'}[action]
+   if(!(await sql('UPDATE esotica_rewards27_customers SET '+q,now,token).run()).meta.changes)return bad('تم تنفيذ الإجراء من قبل أو تغيّرت الحالة')
+   message={send:'بدأت مهلة السبعة أيام. لم تُرسل أي رسالة تلقائيًا.',redeem:'تم تسجيل استخدام الكود',confirm:'تم تأكيد الحجز'}[action]
+  }else if(action!=='list')return bad('طلب غير صالح')
+  const {results}=await sql('SELECT * FROM esotica_rewards27_customers ORDER BY rowid').all()
+  return json({message,settings:await settings(),locked:!!results[0]?.position,rows:results.map(({position,serial,...r})=>({...r,...result({...r,position,serial})}))})
+ }
+ if(path!=='/rewards/api/gift'||!['visit','open','book'].includes(b.action)||typeof b.token!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(b.token))return bad('رابط الدعوة غير صحيح',404)
+ const q={visit:'visited=COALESCE(visited,?)',open:'opened=COALESCE(opened,?)',book:'booked=COALESCE(booked,?)'}[b.action]
+ const row=await sql(`UPDATE esotica_rewards27_customers SET ${q} WHERE token=? AND sent IS NOT NULL AND sent<=? AND
+ (opened IS NOT NULL OR (sent>? AND ?<?)) AND (?!='book' OR (opened IS NOT NULL AND used IS NULL AND ?<?))
+ RETURNING *`,now,b.token,now,now-WEEK,now,EXPIRES,b.action,now,EXPIRES).first()
+ if(!row)return bad('الدعوة غير مفعّلة أو انتهت صلاحيتها. راجع رسالة إيزوتيكا أو تواصل مع الفرع.',410)
+ const {used,booked,confirmed}=row
+ return json({...result(row),used,booked,confirmed,expired:now>=EXPIRES,until:Math.min(row.sent+WEEK,EXPIRES),settings:await settings()})
+}
+
+const pages={"/rewards":"<!doctype html>\n<html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"><meta name=\"theme-color\" content=\"#070e18\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta property=\"og:image\" content=\"https://esoticaegypt.com/rewards27/winter.webp\"><meta property=\"og:title\" content=\"Esotica Rewards 2027\"><meta property=\"og:description\" content=\"هدية السنة الجديدة من إيزوتيكا\"><title>Esotica Rewards 2027 | هدية السنة الجديدة</title>\n<link rel=\"stylesheet\" href=\"/rewards27/style.css\"></head>\n<body>\n<main id=\"stage\">\n<div class=\"scene\"><div class=\"land\"></div><div class=\"lid\"></div><div class=\"glow\"></div></div>\n<canvas id=\"snow\"></canvas>\n<header dir=\"ltr\"><img class=\"brand\" src=\"/site/logo.webp?v=20260930-1\" alt=\"Esotica Auto\"></header>\n<button class=\"info\" id=\"rules\" aria-label=\"شروط الهدية\"><svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7v1\"/></svg></button>\n<section id=\"welcome\">\n<div class=\"title\"><div class=\"kicker\" dir=\"ltr\">NEW YEAR REWARDS &nbsp; 2027</div>\n<h1>سنة جديدة، وهدية ليك</h1>\n<p>بنحتفل معاك بافتتاح فرعنا في موقعه الجديد</p></div>\n<button class=\"box\" aria-label=\"افتح صندوق الهدية\" disabled></button>\n<div class=\"control\">\n<button id=\"open\" class=\"primary\" disabled><svg viewBox=\"0 0 24 24\"><path d=\"M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9C-2 9 9-4 12 9c14 0 3-13 0 0Z\"/></svg><span>افتح هديتك</span></button>\n<div class=\"note\" id=\"note\" aria-live=\"polite\"></div>\n</div></section>\n<div id=\"shade\"></div><canvas id=\"fireworks\"></canvas>\n<section id=\"result\" hidden aria-live=\"polite\">\n<div class=\"award\"><div class=\"crown\">♛</div><div class=\"kicker\" id=\"tier\"></div>\n<h2 id=\"prize\"></h2><p id=\"detail\"></p>\n<div class=\"voucher\"><small id=\"status\">كود الهدية</small><button id=\"copy\" title=\"نسخ الكود\"><bdi id=\"code\"></bdi><svg viewBox=\"0 0 24 24\"><rect x=\"8\" y=\"8\" width=\"12\" height=\"13\" rx=\"2\"/><path d=\"M15 5V3H3v13h2\"/></svg></button><small id=\"expiry\">صالحة لحد ٣١ يناير ٢٠٢٧</small></div>\n<button class=\"primary\" id=\"book\">احجز موعدك</button><p id=\"response\" role=\"status\"></p>\n<a id=\"map\" hidden target=\"_blank\" rel=\"noopener noreferrer\">موقع الفرع الجديد</a>\n<p class=\"branch\" id=\"address\"></p>\n<button id=\"again\" hidden>جرّب هدية تانية</button></div></section>\n<footer id=\"preview\" hidden><button id=\"options\">معاينة الجوائز</button></footer>\n</main>\n<dialog id=\"dialog\"><button id=\"close\" aria-label=\"إغلاق\">×</button><div id=\"details\"></div></dialog>\n<script src=\"/rewards27/gift.js\"></script></body></html>","/rewards/admin":"<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>إدارة الحملة | Esotica Rewards</title>\n<style>\nbody{background:#090f18;color:#edf1fa;font:1rem/1.7 Tahoma,Arial,sans-serif;max-width:1320px;margin:auto;padding:22px}h1{margin:0;font-size:1.7rem}header,.bar,#stats{display:flex;align-items:center;flex-wrap:wrap;gap:12px}header{justify-content:space-between;border-bottom:1px solid #373946;padding:12px 0}a,summary,b,strong{color:#f2d39a}summary{cursor:pointer}details,.panel,#stats div{border:1px solid #384150;border-radius:12px;background:#111b29;padding:16px;margin:12px 0}#stats div{flex:1;min-width:90px;margin:0}#stats b{display:block;font-size:1.5rem}button,input,select,textarea{color:inherit;background:#091321;border:1px solid #4f5b6a;padding:9px 12px;border-radius:8px;font:inherit;max-width:100%;box-sizing:border-box}button{cursor:pointer;background:#1e2e42}button:hover{border-color:#e2c187}.gold{background:#e8c688;color:#140e09;font-weight:bold}table{border-collapse:collapse;white-space:nowrap;width:100%}td,th{text-align:right;border-bottom:1px solid #364055;padding:9px;font-size:.93rem}td button{margin:2px;padding:5px 9px}textarea{width:100%;min-height:120px}#msg{position:sticky;top:0;background:#0c1422;color:#ffda95;z-index:3}#msg:not(:empty){padding:12px}p{color:#c6d3dc}#list{overflow:auto}.small{font-size:.92rem;color:#becdde}th{color:#c9d2da}#local{background:#592e16;padding:12px;border-radius:10px}</style>\n<header><img src=\"/site/logo.webp?v=20260930-1\" alt=\"Esotica\" width=\"132\"><h1>إدارة هدايا إيزوتيكا</h1><a href=\"/rewards/demo\" target=\"_blank\">تجربة الجوائز</a></header>\n<div id=\"msg\" role=\"status\"></div><div id=\"denied\" hidden><a href=\"/admin\" target=\"_blank\" rel=\"noopener\">تسجيل الدخول بحساب إدارة إيزوتيكا</a><p>بعد تسجيل الدخول، ارجع للصفحة دي واعمل تحديث.</p></div>\n<main hidden id=\"app\">\n<p id=\"local\" hidden>تشغيل محلي للتجربة. الروابط تعمل على هذا الجهاز فقط. لا ترسلها للعملاء.</p>\n<details><summary>بيانات فرع المنطقة الصناعية والحجز</summary><p>لو مفيش رقم واتساب، طلب الحجز هيتسجّل هنا للمتابعة بالتليفون.</p>\n<div class=\"bar\"><input id=\"wa\" placeholder=\"واتساب الفرع\" dir=\"ltr\"><input id=\"address\" placeholder=\"العنوان الجديد\"><input id=\"map\" placeholder=\"رابط خرائط جوجل\" dir=\"ltr\"><button id=\"save\">حفظ</button></div></details>\n<details id=\"upload\" open><summary>إضافة عملاء فرع المنطقة الصناعية</summary>\n<p>استخدم الكشف المعتمد للفرع فقط بعد الاستبعادات. الصق من Excel أو اختار ملف CSV بترميز UTF-8. الترتيب من اليسار للموبايل ثم الاسم ثم رقم العميل. رقم العميل يمنع تكرار الدعوة لو للعميل أكتر من موبايل.</p>\n<input id=\"file\" type=\"file\" accept=\".csv,.txt,.tsv\"><textarea id=\"rows\" dir=\"ltr\" placeholder=\"phone,name,customer_id\"></textarea>\n<div class=\"bar\"><button id=\"add\">استيراد ومراجعة</button><button id=\"draw\" class=\"gold\">تثبيت السحب العشوائي</button></div>\n<p>راجع العدد قبل التثبيت. التوزيع على القائمة كلها مرة واحدة، بحد أدنى ٦٥ عميل. بعد التثبيت مش هتقدر تغيّر القائمة أو تعيد السحب.</p></details>\n<p>لكل عميل رابط خاص. فعّل الدعوة وقت الإرسال، وبعدها انسخ الرابط أو الرسالة. تقدر تصدّر الروابط المفعّلة في ملف واحد. الموقع مش بيبعت رسائل تلقائيًا.</p><div id=\"stats\"></div><p id=\"gifts\"></p>\n<div class=\"bar\"><input type=\"search\" id=\"search\" placeholder=\"اسم، موبايل، رقم عميل أو كود\"><select id=\"filter\"><option value=\"\">كل الحالات</option><option value=\"pending\">لم يُرسل</option><option value=\"sent\">تم التفعيل</option><option value=\"visited\">زار الموقع</option><option value=\"opened\">فتح الهدية</option><option value=\"booked\">طلب حجز</option><option value=\"confirmed\">حجز مؤكد</option><option value=\"used\">استخدم الكود</option><option value=\"expired\">انتهت المهلة</option></select><button id=\"refresh\">تحديث</button><button id=\"batch\">تفعيل نتائج البحث للإرسال</button><button id=\"export\">تصدير النتائج والروابط CSV</button></div>\n<div class=\"panel\" id=\"list\"><div class=\"small\" id=\"count\"></div>\n<table><thead><tr><th>العميل</th><th>رقم الموبايل</th><th>الحالة</th><th>الهدية والكود</th><th>الإجراءات</th></tr></thead><tbody id=\"table\"></tbody></table></div>\n<div class=\"bar\"><button id=\"prev\">السابق</button><span id=\"page\"></span><button id=\"next\">التالي</button></div></main>\n<script src=\"/rewards27/admin.js\"></script></html>"}
+return async (req,env,url)=>{
+ try{
+  const p=url.pathname.replace(/\/$/,'')
+  if(p==='/rewards/api/admin'||p==='/rewards/api/gift')return await api(req,env)
+  const content=pages[p==='/rewards/demo'?'/rewards':p]
+  if(!content||!['GET','HEAD'].includes(req.method))return new Response('Not found',{status:404})
+  return new Response(req.method==='HEAD'?null:content,{headers:{
+   'Content-Type':'text/html; charset=UTF-8','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
+   'X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff',
+   'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }})
+ }catch{return bad('تعذر إتمام العملية. حاول مرة أخرى أو تواصل مع الفرع.',400)}
+}
+})()
