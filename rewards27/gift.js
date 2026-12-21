@@ -49,8 +49,11 @@ function show(r){
  $('book').textContent=r.booked?(demo?'معاينة الرسالة':'فتح واتساب لإرسال الكود'):'احجز موعد في يناير'
  $('response').textContent=r.used?'تم استخدام الهدية':r.expired?'انتهت صلاحية الهدية':r.confirmed?'تم تأكيد الحجز. احتفظ برسالة واتساب بالكود لوقت الزيارة.':r.booked?(demo?'معاينة فقط • مفيش حجز فعلي':'طلبك مسجّل. لو لسه ما بعتّش رسالة واتساب، ابعتها من رقم الدعوة واستنى تأكيد الفرع.'):'عشان تستخدم هديتك، سجّل بياناتك واختار موعدك، وبعدها ابعت الكود على واتساب لتأكيد الحجز.'
  $('address').textContent=r.settings.address||'فرع المنطقة الصناعية • التجمع الثالث'
- $('map').hidden=!r.settings.map
- if(r.settings.map)$('map').href=r.settings.map
+ const map=$('map')
+ $('address').after(map)
+ map.href="https://maps.app.goo.gl/j9KQnSZbVrNtUDX27"
+ map.textContent='📍 اللوكيشن الجديد: فرع الجوي، التجمع الخامس'
+ map.hidden=false
  $('again').hidden=!demo
  if(initial&&!reduce&&['G','S'].includes(r.tier))celebrate(r.tier==='G'?10000:7500)
 }
