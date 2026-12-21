@@ -7,9 +7,18 @@ const tiers={
 }
 const token=location.hash.slice(1),demo=!token&&(location.pathname.replace(/\/$/,'')==='/rewards/demo'||location.protocol==='file:'),reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
 let sample='G',busy=false,current
-async function gift(action){
- if(demo)return {tier:sample,code:'DEMO-2027-'+sample+'001',settings:{}}
- const r=await fetch('/rewards/api/gift',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,action})})
+async function gift(action,fields={}){
+ if(demo){
+  const r={tier:sample,settings:{}}
+  if(action!=='book')return r
+  const digits=v=>v.replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632))
+  if(!/^(?:(?:\+|00)?20|0)?1[0125]\d{8}$/.test(digits(fields.phone).replace(/[\s()-]/g,'')))throw Error('جرّب رقم موبايل مصري من ١١ رقم.')
+  const year=Number(digits(fields.year))
+  if(!(year>=1980&&year<=2027)||!fields.day||!fields.time)throw Error('راجع سنة الصنع والموعد.')
+  const code='DEMO-2027-'+sample+'001'
+  return {...r,booked:true,code,message:['أهلًا إيزوتيكا، بطلب تأكيد حجز هدية السنة الجديدة.','فرع المنطقة الصناعية بالتجمع الثالث','الاسم — '+fields.name,'الموبايل — '+fields.phone,'العربية — '+fields.make+' '+fields.model+' '+fields.year,'الموعد المطلوب — '+fields.day+' الساعة '+fields.time+' بتوقيت القاهرة','الهدية — '+tiers[sample][1],'كود الهدية — '+code].join('\n')}
+ }
+ const r=await fetch('/rewards/api/gift',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,token,action})})
  const data=await r.json()
  if(!r.ok)throw Error(data.error)
  return data
@@ -18,7 +27,7 @@ const note=t=>$('note').textContent=t
 function enable(value){box.disabled=$('open').disabled=!value}
 function modal(html){$('details').innerHTML=html;dialog.showModal()}
 $('close').onclick=()=>dialog.close()
-$('rules').onclick=()=>modal('<h2>شروط الهدية</h2><p>الدعوة خاصة بالعميل المسجّل في فرع المنطقة الصناعية بالتجمع الثالث. افتح هديتك خلال ٧ أيام من إرسال الدعوة. كل رابط له هدية واحدة وكود ثابت، حتى لو فتحته من جهاز تاني.</p><p>للاستفادة، احجز مع الفرع وقدّم الكود ورقم الموبايل المسجّل عند الزيارة. الكود صالح لمرة واحدة حتى نهاية يوم ٣١ يناير ٢٠٢٧ بتوقيت القاهرة. احتفظ بالرابط لنفسك.</p>')
+$('rules').onclick=()=>modal('<h2>شروط الهدية</h2><p>الدعوة خاصة بالعميل المسجّل في فرع المنطقة الصناعية بالتجمع الثالث. افتح هديتك خلال ٧ أيام من إرسال الدعوة. كل رابط له هدية واحدة وكود ثابت، حتى لو فتحته من جهاز تاني.</p><p>الهدية لعملاء فرع المنطقة الصناعية فقط. بعد ما تفتحها، سجّل بياناتك واختار ميعاد في يناير ٢٠٢٧. ابعت الكود على واتساب من رقم الدعوة. الزيارة بعد تأكيد الفرع. الكود صالح لمرة واحدة حتى نهاية يوم ٣١ يناير ٢٠٢٧ بتوقيت القاهرة. احتفظ بالرابط لنفسك.</p>')
 $('options').onclick=()=>{
  modal('<h2>معاينة الجوائز</h2>'+Object.entries(tiers).map(([k,t])=>'<button data-tier="'+k+'">'+t[1]+'</button>').join('')+'<p>العرض التجريبي لا يصدر أكوادًا حقيقية.</p>')
  dialog.querySelectorAll('[data-tier]').forEach(el=>el.onclick=()=>{sample=el.dataset.tier;dialog.close();openGift()})
@@ -32,26 +41,74 @@ function show(r){
  $('result').hidden=false
  $('tier').textContent=tier;$('prize').textContent=title;$('detail').textContent=detail
  document.querySelector('.crown').textContent=r.tier==='G'?'♛':r.tier==='S'?'✦':'✧'
+ document.querySelector('.voucher').hidden=!r.code
  $('status').textContent=demo?'كود تجريبي غير صالح للاستخدام':'كود الهدية'
- $('code').textContent=r.code
- $('expiry').textContent=r.used?'تم استخدام الهدية':r.expired?'انتهت صلاحية الكود':'صالحة لحد ٣١ يناير ٢٠٢٧'
- $('book').hidden=!!(r.used||r.expired||r.confirmed||(r.booked&&!r.settings.whatsapp))
- $('book').textContent=r.settings.whatsapp?'احجز على واتساب':'اطلب حجز موعد'
- $('response').textContent=r.confirmed?'تم تأكيد الحجز':r.booked?'تم تسجيل طلبك. هيتم التواصل معاك لتأكيد الموعد.':''
+ $('code').textContent=r.code||''
+ $('expiry').textContent='صالحة لحد ٣١ يناير ٢٠٢٧'
+ $('book').hidden=!!(r.used||r.expired||r.confirmed)
+ $('book').textContent=r.booked?(demo?'معاينة الرسالة':'فتح واتساب لإرسال الكود'):'احجز موعد في يناير'
+ $('response').textContent=r.used?'تم استخدام الهدية':r.expired?'انتهت صلاحية الهدية':r.confirmed?'تم تأكيد الحجز. احتفظ برسالة واتساب بالكود لوقت الزيارة.':r.booked?(demo?'معاينة فقط • مفيش حجز فعلي':'طلبك مسجّل. لو لسه ما بعتّش رسالة واتساب، ابعتها من رقم الدعوة واستنى تأكيد الفرع.'):'عشان تستخدم هديتك، سجّل بياناتك واختار موعدك، وبعدها ابعت الكود على واتساب لتأكيد الحجز.'
  $('address').textContent=r.settings.address||'فرع المنطقة الصناعية • التجمع الثالث'
  $('map').hidden=!r.settings.map
  if(r.settings.map)$('map').href=r.settings.map
  $('again').hidden=!demo
  if(initial&&!reduce&&['G','S'].includes(r.tier))celebrate(r.tier==='G'?10000:7500)
 }
-$('book').onclick=async()=>{
- if(demo){$('response').textContent='دي معاينة فقط. مفيش طلب حجز اتبعت.';return}
- $('book').disabled=true
- try{
-  const r=await gift('book');show(r)
-  if(r.settings.whatsapp)location.href='https://wa.me/'+r.settings.whatsapp+'?text='+encodeURIComponent('أهلًا إيزوتيكا، حابب أحجز في فرع المنطقة الصناعية للاستفادة من '+tiers[r.tier][1]+'، كود '+r.code)
- }catch{$('response').textContent='تعذر تسجيل الطلب. أعد فتح الدعوة وحاول تاني.'}
- finally{$('book').disabled=false}
+function days(form){
+ const now=new Date(Date.now()+7200000),today=now.toISOString().slice(0,10),minute=now.getUTCHours()*60+now.getUTCMinutes()
+ const {day,time}=form.elements
+ for(let i=1;i<=31;i++){
+  const value='2027-01-'+String(i).padStart(2,'0'),d=new Date(value+'T12:00:00Z')
+  if(d.getUTCDay()===5||value<today||(value===today&&minute>=1020))continue
+  day.add(new Option(d.toLocaleDateString('ar-EG',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long'}),value))
+ }
+ if(day.options.length===1){
+  $('formError').textContent='انتهت مواعيد الحجز لشهر يناير ٢٠٢٧.'
+  $('submitBooking').disabled=true
+ }
+ day.onchange=()=>{
+  time.length=1;time.disabled=!day.value
+  for(let i=600;i<=1080;i+=30){
+   if(day.value===today&&i<=minute)continue
+   const h=Math.floor(i/60),mins=i%60?'30':'00'
+   time.add(new Option((h%12||12)+':'+mins+(h<12?' صباحًا':' مساءً'),h+':'+mins))
+  }
+ }
+}
+function whatsapp(r){
+ if(demo){
+  modal('<h2>معاينة رسالة واتساب</h2><p>تجربة فقط، مفيش بيانات اتحفظت أو اتبعتت.</p><p id="sampleMessage"></p>')
+  $('sampleMessage').textContent=r.message
+ }else location.href='https://wa.me/'+r.settings.whatsapp+'?text='+encodeURIComponent(r.message)
+}
+$('book').onclick=()=>{
+ if(current.message)return whatsapp(current)
+ const resume=current.booked
+ modal('<h2>'+(resume?'كمّل الحجز على واتساب':'احجز موعد هديتك')+'</h2>'+
+ '<p class="sub">فرع المنطقة الصناعية فقط • يناير ٢٠٢٧</p>'+
+ (demo?'<p class="demo">معاينة فقط. جرّب ببيانات وهمية.</p>':'')+
+ '<form id="booking">'+
+ (resume?'':'<label class="wide">الاسم بالكامل<input name="name" required minlength="2" maxlength="80" autocomplete="name" placeholder="اسم صاحب الدعوة"></label>')+
+ '<label class="wide">رقم الموبايل اللي وصله الرابط<input name="phone" required dir="ltr" type="tel" autocomplete="tel" maxlength="22" placeholder="01XXXXXXXXX"></label>'+
+ (resume?'':'<label>ماركة العربية<input name="make" required maxlength="45" placeholder="Range Rover" dir="auto"></label><label>الموديل<input name="model" required maxlength="65" placeholder="Sport" dir="auto"></label>'+
+ '<label class="wide">سنة الصنع<input name="year" inputmode="numeric" minlength="4" maxlength="4" required placeholder="2022"></label>'+
+ '<label>يوم الزيارة<select name="day" required><option value="">اختار اليوم</option></select></label><label>الساعة<select name="time" required disabled><option value="">اختار الوقت</option></select></label>')+
+ '<small class="wide">'+(resume?'هنفتح نفس رسالة حجزك بالكود.':'المواعيد بتوقيت القاهرة، والجمعة إجازة. هنحفظ بياناتك عشان نتابع الحجز.')+' ابعت الرسالة من رقم الدعوة واستنى تأكيد الفرع.</small>'+
+ '<div id="formError" class="wide" role="alert"></div><button id="submitBooking" class="primary wide" type="submit">'+(demo?'معاينة رسالة واتساب':resume?'فتح واتساب':'تسجيل الطلب وفتح واتساب')+'</button></form>')
+ const form=$('booking')
+ if(!resume)days(form)
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const submit=$('submitBooking'),error=$('formError')
+  if(submit.disabled)return
+  const fields=Object.fromEntries(new FormData(form))
+  error.textContent='';submit.disabled=true
+  try{
+   const r=await gift(resume?'resume':'book',fields)
+   show(r)
+   if(form.isConnected&&dialog.open){dialog.close();whatsapp(r)}
+  }catch(ex){error.textContent=ex.message||'حاول مرة تانية.';submit.disabled=false}
+ }
 }
 async function openGift(){
  if(busy)return
@@ -77,7 +134,7 @@ async function init(){
  if(demo){$('preview').hidden=false;note('نسخة تجريبية • افتح رابطك الخاص لاستلام هديتك');enable(true);return}
  try{
   const r=await gift('visit')
-  if(r.code)return show(r)
+  if(r.tier)return show(r)
   note('افتح هديتك قبل '+new Date(r.until).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'}))
   enable(true)
  }catch(e){note(e.message);$('open').hidden=true;box.hidden=true}

@@ -78,3 +78,21 @@ dialog [data-tier]{display:block;width:100%;padding:14px;border-bottom:1px solid
 .brand{display:block;width:clamp(152px,24svh,228px);height:auto;max-width:55vw;filter:drop-shadow(0 3px 8px #000)}
 #details ul{padding:0 18px 0 0;line-height:1.9}
 #details p+p{margin-top:10px}
+
+#book{margin-top:18px;font-size:1.1rem;padding:0 12px}
+#response{line-height:1.75;text-wrap:pretty}
+dialog:has(#booking){width:min(94%,475px);padding:24px;max-height:92dvh;overscroll-behavior:contain;color-scheme:dark}
+#details:has(#booking) h2{margin:0 0 2px}
+#details .sub,#details .demo,#booking small{color:#d9dfe7;font-size:.89rem;line-height:1.65}
+#details .demo{color:#ffda95;margin:4px 0}
+#booking{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+#booking .wide{grid-column:1/-1}
+#booking label{font-size:.95rem;color:#f4e4c8;min-width:0}
+#booking input,#booking select{display:block;min-width:0;width:100%;box-sizing:border-box;font:inherit;font-size:16px;background:#141e2e;color:#fff;border:1px solid #405064;border-radius:10px;padding:0 10px;height:44px;margin-top:5px}
+#booking input:focus,#booking select:focus{outline:2px solid #ffd99c;outline-offset:1px}
+#booking input::placeholder{color:#a8b2be}
+#booking .primary{width:100%;font-size:1.08rem;height:50px}
+#formError{color:#ffb0a3;font-size:.94rem}
+#formError:empty{display:none}
+#sampleMessage{white-space:pre-wrap;overflow-wrap:anywhere;background:#14302e;border-radius:13px;padding:15px}
+@media(max-width:460px),(max-height:740px){dialog:has(#booking){padding:18px 16px}#booking{gap:10px}#booking select{padding:0 4px;font-size:14px}}
