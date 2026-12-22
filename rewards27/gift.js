@@ -14,7 +14,7 @@ async function gift(action,fields={}){
   const digits=v=>v.replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632))
   if(!/^(?:(?:\+|00)?20|0)?1[0125]\d{8}$/.test(digits(fields.phone).replace(/[\s()-]/g,'')))throw Error('جرّب رقم موبايل مصري من ١١ رقم.')
   const year=Number(digits(fields.year))
-  if(!(year>=1980&&year<=2027)||!fields.day||!fields.time)throw Error('راجع سنة الصنع والموعد.')
+  if(!(year>=1980&&year<=2027)||!fields.day||fields.day<"2027-01-10"||fields.day>"2027-01-31"||!fields.time)throw Error('راجع سنة الصنع والموعد.')
   const code='DEMO-2027-'+sample+'001'
   return {...r,booked:true,code,message:['أهلًا إيزوتيكا، بطلب تأكيد حجز هدية السنة الجديدة.','فرع المنطقة الصناعية بالتجمع الثالث','الاسم — '+fields.name,'الموبايل — '+fields.phone,'العربية — '+fields.make+' '+fields.model+' '+fields.year,'الموعد المطلوب — '+fields.day+' الساعة '+fields.time+' بتوقيت القاهرة','الهدية — '+tiers[sample][1],'كود الهدية — '+code].join('\n')}
  }
@@ -27,7 +27,7 @@ const note=t=>$('note').textContent=t
 function enable(value){box.disabled=$('open').disabled=!value}
 function modal(html){$('details').innerHTML=html;dialog.showModal()}
 $('close').onclick=()=>dialog.close()
-$('rules').onclick=()=>modal('<h2>شروط الهدية</h2><p>الدعوة خاصة بالعميل المسجّل في فرع المنطقة الصناعية بالتجمع الثالث. افتح هديتك الفردية خلال ٧ أيام من ربط الدعوة برقمك أو أول زيارة للرابط لو مش مربوط. الروابط الفردية لكل منها حجز واحد. رابط خصم المصنعية مشترك حتى نهاية يناير، ولكل عميل كود صرف مستقل بعد الحجز.</p><p>العرض لعملاء المصانع فقط أو اللي آخر تعامل ليهم كان في المصانع. بعد ما تفتحها، سجّل بياناتك واختار ميعاد في يناير ٢٠٢٧. ابعت الكود على واتساب من رقم الدعوة. الزيارة بعد تأكيد الفرع. الكود صالح لمرة واحدة حتى نهاية يوم ٣١ يناير ٢٠٢٧ بتوقيت القاهرة. احتفظ بالرابط لنفسك.</p>')
+$('rules').onclick=()=>modal('<h2>شروط الهدية</h2><p>الدعوة خاصة بالعميل المسجّل في فرع المنطقة الصناعية بالتجمع الثالث. افتح هديتك الفردية خلال ٧ أيام من ربط الدعوة برقمك أو أول زيارة للرابط لو مش مربوط. الروابط الفردية لكل منها حجز واحد. رابط خصم المصنعية مشترك حتى نهاية يناير، ولكل عميل كود صرف مستقل بعد الحجز.</p><p>العرض لعملاء المصانع فقط أو اللي آخر تعامل ليهم كان في المصانع. بعد ما تفتحها، سجّل بياناتك واختار ميعاد من ١٠ إلى ٣١ يناير ٢٠٢٧. ابعت الكود على واتساب من رقم الدعوة. الزيارة بعد تأكيد الفرع. الكود صالح لمرة واحدة حتى نهاية يوم ٣١ يناير ٢٠٢٧ بتوقيت القاهرة. احتفظ بالرابط لنفسك.</p>')
 $('options').onclick=()=>{
  modal('<h2>معاينة الجوائز</h2>'+Object.entries(tiers).map(([k,t])=>'<button data-tier="'+k+'">'+t[1]+'</button>').join('')+'<p>العرض التجريبي لا يصدر أكوادًا حقيقية.</p>')
  dialog.querySelectorAll('[data-tier]').forEach(el=>el.onclick=()=>{sample=el.dataset.tier;dialog.close();openGift()})
@@ -61,7 +61,7 @@ function show(r){
 function days(form){
  const now=new Date(Date.now()+7200000),today=now.toISOString().slice(0,10),minute=now.getUTCHours()*60+now.getUTCMinutes()
  const {day,time}=form.elements
- for(let i=1;i<=31;i++){
+ for(let i=10;i<=31;i++){
   const value='2027-01-'+String(i).padStart(2,'0'),d=new Date(value+'T12:00:00Z')
   if(d.getUTCDay()===5||value<today||(value===today&&minute>=1020))continue
   day.add(new Option(d.toLocaleDateString('ar-EG',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long'}),value))
@@ -89,7 +89,7 @@ $('book').onclick=()=>{
  if(current.message)return whatsapp(current)
  const resume=current.booked
  modal('<h2>'+(resume?'كمّل الحجز على واتساب':'احجز موعد هديتك')+'</h2>'+
- '<p class="sub">فرع المنطقة الصناعية فقط • يناير ٢٠٢٧</p>'+
+ '<p class="sub">فرع المنطقة الصناعية من ١٠ إلى ٣١ يناير ٢٠٢٧</p>'+
  (demo?'<p class="demo">معاينة فقط. جرّب ببيانات وهمية.</p>':'')+
  '<form id="booking">'+
  (resume?'':'<label class="wide">الاسم بالكامل<input name="name" required minlength="2" maxlength="80" autocomplete="name" placeholder="اسم صاحب الدعوة"></label>')+
