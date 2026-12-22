@@ -27,7 +27,7 @@ const note=t=>$('note').textContent=t
 function enable(value){box.disabled=$('open').disabled=!value}
 function modal(html){$('details').innerHTML=html;dialog.showModal()}
 $('close').onclick=()=>dialog.close()
-$('rules').onclick=()=>modal('<h2>شروط الهدية</h2><p>الدعوة خاصة بالعميل المسجّل في فرع المنطقة الصناعية بالتجمع الثالث. افتح هديتك خلال ٧ أيام من إرسال الدعوة. كل رابط له هدية واحدة وكود ثابت، حتى لو فتحته من جهاز تاني.</p><p>الهدية لعملاء فرع المنطقة الصناعية فقط. بعد ما تفتحها، سجّل بياناتك واختار ميعاد في يناير ٢٠٢٧. ابعت الكود على واتساب من رقم الدعوة. الزيارة بعد تأكيد الفرع. الكود صالح لمرة واحدة حتى نهاية يوم ٣١ يناير ٢٠٢٧ بتوقيت القاهرة. احتفظ بالرابط لنفسك.</p>')
+$('rules').onclick=()=>modal('<h2>شروط الهدية</h2><p>الدعوة خاصة بالعميل المسجّل في فرع المنطقة الصناعية بالتجمع الثالث. افتح هديتك الفردية خلال ٧ أيام من ربط الدعوة برقمك أو أول زيارة للرابط لو مش مربوط. الروابط الفردية لكل منها حجز واحد. رابط خصم المصنعية مشترك حتى نهاية يناير، ولكل عميل كود صرف مستقل بعد الحجز.</p><p>العرض لعملاء المصانع فقط أو اللي آخر تعامل ليهم كان في المصانع. بعد ما تفتحها، سجّل بياناتك واختار ميعاد في يناير ٢٠٢٧. ابعت الكود على واتساب من رقم الدعوة. الزيارة بعد تأكيد الفرع. الكود صالح لمرة واحدة حتى نهاية يوم ٣١ يناير ٢٠٢٧ بتوقيت القاهرة. احتفظ بالرابط لنفسك.</p>')
 $('options').onclick=()=>{
  modal('<h2>معاينة الجوائز</h2>'+Object.entries(tiers).map(([k,t])=>'<button data-tier="'+k+'">'+t[1]+'</button>').join('')+'<p>العرض التجريبي لا يصدر أكوادًا حقيقية.</p>')
  dialog.querySelectorAll('[data-tier]').forEach(el=>el.onclick=()=>{sample=el.dataset.tier;dialog.close();openGift()})
@@ -42,12 +42,13 @@ function show(r){
  $('tier').textContent=tier;$('prize').textContent=title;$('detail').textContent=detail
  document.querySelector('.crown').textContent=r.tier==='G'?'♛':r.tier==='S'?'✦':'✧'
  document.querySelector('.voucher').hidden=!r.code
- $('status').textContent=demo?'كود تجريبي غير صالح للاستخدام':'كود الهدية'
+ $('status').textContent=demo?'كود تجريبي غير صالح للاستخدام':r.shared&&!r.booked?'كود العرض المشترك • كود الصرف بعد الحجز':r.shared?'كود الصرف الخاص بك • احتفظ به':'كود الهدية'
  $('code').textContent=r.code||''
  $('expiry').textContent='صالحة لحد ٣١ يناير ٢٠٢٧'
  $('book').hidden=!!(r.used||r.expired||r.confirmed)
  $('book').textContent=r.booked?(demo?'معاينة الرسالة':'فتح واتساب لإرسال الكود'):'احجز موعد في يناير'
  $('response').textContent=r.used?'تم استخدام الهدية':r.expired?'انتهت صلاحية الهدية':r.confirmed?'تم تأكيد الحجز. احتفظ برسالة واتساب بالكود لوقت الزيارة.':r.booked?(demo?'معاينة فقط • مفيش حجز فعلي':'طلبك مسجّل. لو لسه ما بعتّش رسالة واتساب، ابعتها من رقم الدعوة واستنى تأكيد الفرع.'):'عشان تستخدم هديتك، سجّل بياناتك واختار موعدك، وبعدها ابعت الكود على واتساب لتأكيد الحجز.'
+ if(r.shared&&!r.booked&&!r.expired)$('response').textContent='سجّل موعدك برقمك المؤهل للحصول على كود صرف خاص بيك. احفظ الكود وابعت الرسالة للفرع لتأكيد الحجز.'
  $('address').textContent=r.settings.address||'فرع المنطقة الصناعية • التجمع الثالث'
  const map=$('map')
  $('address').after(map)
@@ -92,7 +93,7 @@ $('book').onclick=()=>{
  (demo?'<p class="demo">معاينة فقط. جرّب ببيانات وهمية.</p>':'')+
  '<form id="booking">'+
  (resume?'':'<label class="wide">الاسم بالكامل<input name="name" required minlength="2" maxlength="80" autocomplete="name" placeholder="اسم صاحب الدعوة"></label>')+
- '<label class="wide">رقم الموبايل اللي وصله الرابط<input name="phone" required dir="ltr" type="tel" autocomplete="tel" maxlength="22" placeholder="01XXXXXXXXX"></label>'+
+ '<label class="wide">رقم الموبايل المسجّل لدى الفرع<input name="phone" required dir="ltr" type="tel" autocomplete="tel" maxlength="22" placeholder="01XXXXXXXXX"></label>'+
  (resume?'':'<label>ماركة العربية<input name="make" required maxlength="45" placeholder="Range Rover" dir="auto"></label><label>الموديل<input name="model" required maxlength="65" placeholder="Sport" dir="auto"></label>'+
  '<label class="wide">سنة الصنع<input name="year" inputmode="numeric" minlength="4" maxlength="4" required placeholder="2022"></label>'+
  '<label>يوم الزيارة<select name="day" required><option value="">اختار اليوم</option></select></label><label>الساعة<select name="time" required disabled><option value="">اختار الوقت</option></select></label>')+
@@ -109,7 +110,7 @@ $('book').onclick=()=>{
   try{
    const r=await gift(resume?'resume':'book',fields)
    show(r)
-   if(form.isConnected&&dialog.open){dialog.close();whatsapp(r)}
+   if(form.isConnected&&dialog.open){dialog.close();if(!r.shared)whatsapp(r);else $('response').textContent='احفظ كود الصرف دلوقتي واضغط على فتح واتساب لإرساله. الرابط المشترك مش هيعرض كودك تاني.'}
   }catch(ex){error.textContent=ex.message||'حاول مرة تانية.';submit.disabled=false}
  }
 }
@@ -140,6 +141,7 @@ async function init(){
   if(r.tier)return show(r)
   note('افتح هديتك قبل '+new Date(r.until).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'}))
   enable(true)
+  if(r.autoReveal)await openGift()
  }catch(e){note(e.message);$('open').hidden=true;box.hidden=true}
 }
 const snow=$('snow'),sky=$('fireworks'),s=snow.getContext('2d'),f=sky.getContext('2d')
