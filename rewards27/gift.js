@@ -6,7 +6,7 @@ const tiers={
  L:['مبروك!','خصم ٥٠٪ على المصنعية','الخصم على أجور العمل فقط، ولا يشمل قطع الغيار.']
 }
 const token=location.hash.slice(1),demo=!token&&(location.pathname.replace(/\/$/,'')==='/rewards/demo'||location.protocol==='file:'),reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
-let sample='G',busy=false,current
+let sample='G',busy=false,current,sharedPhone=''
 async function gift(action,fields={}){
  if(demo){
   const r={tier:sample,settings:{}}
@@ -98,8 +98,12 @@ $('book').onclick=()=>{
  '<label class="wide">سنة الصنع<input name="year" inputmode="numeric" minlength="4" maxlength="4" required placeholder="2022"></label>'+
  '<label>يوم الزيارة<select name="day" required><option value="">اختار اليوم</option></select></label><label>الساعة<select name="time" required disabled><option value="">اختار الوقت</option></select></label>')+
  '<small class="wide">'+(resume?'هنفتح نفس رسالة حجزك بالكود.':'المواعيد بتوقيت القاهرة، والجمعة إجازة. هنحفظ بياناتك عشان نتابع الحجز.')+' ابعت الرسالة من رقم الدعوة واستنى تأكيد الفرع.</small>'+
- '<div id="formError" class="wide" role="alert"></div><button id="submitBooking" class="primary wide" type="submit">'+(demo?'معاينة رسالة واتساب':resume?'فتح واتساب':'تسجيل الطلب وفتح واتساب')+'</button></form>')
+ '<div id="formError" class="wide" role="alert"></div><button id="submitBooking" class="primary wide" type="submit">'+(demo?'معاينة رسالة واتساب':resume?'فتح واتساب':current.shared?'تسجيل الطلب والمتابعة لتأكيد واتساب':'تسجيل الطلب وفتح واتساب')+'</button></form>')
  const form=$('booking')
+ if(current.shared&&sharedPhone){
+  form.elements.phone.value=sharedPhone
+  form.elements.phone.readOnly=true
+ }
  if(!resume)days(form)
  form.onsubmit=async e=>{
   e.preventDefault()
@@ -110,8 +114,32 @@ $('book').onclick=()=>{
   try{
    const r=await gift(resume?'resume':'book',fields)
    show(r)
-   if(form.isConnected&&dialog.open){dialog.close();if(!r.shared)whatsapp(r);else $('response').textContent='احفظ كود الصرف دلوقتي واضغط على فتح واتساب لإرساله. الرابط المشترك مش هيعرض كودك تاني.'}
+   if(form.isConnected&&dialog.open){dialog.close();if(!r.shared)whatsapp(r);else{
+    $('response').textContent='طلبك مسجّل وبانتظار التأكيد. احفظ الكود واضغط فتح واتساب ثم إرسال داخل المحادثة.'
+    modal('<h2>خطوة أخيرة لتأكيد الحجز</h2><p>طلبك اتسجّل. احتفظ بالكود، وافتح واتساب واضغط إرسال من رقم الحجز. استنى رد الفرع لتأكيد الموعد.</p><p dir="ltr" id="savedCode" style="overflow-wrap:anywhere"></p><button type="button" id="sendCode" class="primary">فتح واتساب لإرسال الكود</button>')
+    $('savedCode').textContent=r.code
+    $('sendCode').onclick=()=>whatsapp(r)
+   }}
   }catch(ex){error.textContent=ex.message||'حاول مرة تانية.';submit.disabled=false}
+ }
+}
+function sharedEntry(){
+ modal('<h2>افتح هديتك</h2><p>اكتب رقم الموبايل المسجّل عند إيزوتيكا. هنسجّل فتح الهدية على رقمك لمتابعة العرض. فتح الهدية مش حجز.</p><form id="booking"><label class="wide">رقم الموبايل<input type="tel" dir="ltr" autocomplete="tel" maxlength="22" name="phone" required placeholder="01XXXXXXXXX"></label><div id="formError" class="wide" role="alert"></div><button class="primary wide" type="submit">عرض الهدية</button></form>')
+ const form=$('booking'),btn=form.querySelector('button'),err=$('formError')
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  if(busy)return
+  const entered=form.elements.phone.value.trim()
+  busy=true;btn.disabled=true;err.textContent=''
+  try{
+   const r=await gift('open',{phone:entered})
+   sharedPhone=entered
+   if(dialog.open)dialog.close()
+   stage.className='opening';enable(false)
+   if(!reduce)await new Promise(resolve=>setTimeout(resolve,850))
+   show(r)
+  }catch(ex){err.textContent=ex.message||'حاول مرة تانية';btn.disabled=false}
+  finally{busy=false}
  }
 }
 async function openGift(){
@@ -138,6 +166,11 @@ async function init(){
  if(demo){$('preview').hidden=false;note('نسخة تجريبية • افتح رابطك الخاص لاستلام هديتك');enable(true);return}
  try{
   const r=await gift('visit')
+  if(r.identify){
+   note('اكتب رقم موبايلك لفتح الهدية')
+   box.onclick=$('open').onclick=sharedEntry
+   enable(true);sharedEntry();return
+  }
   if(r.tier)return show(r)
   note('افتح هديتك قبل '+new Date(r.until).toLocaleString('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:'short'}))
   enable(true)

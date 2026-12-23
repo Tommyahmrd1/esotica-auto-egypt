@@ -1,9 +1,9 @@
 const $=id=>document.getElementById(id),local=false
 const notify=t=>$('msg').textContent=t
 const gifts={G:'صيانة مجانية بالكامل (زيت المحرك وفلتر الزيت وفلتر الهواء)',S:'خصم ٥٠٪ على إجمالي الفاتورة شامل المصنعية وقطع الغيار',F:'فحص شامل مجاني',L:'خصم ٥٠٪ على المصنعية فقط'}
-const link=r=>r.sharedVoucher?'':(data.pool||r.sent&&r.source_branch)?'https://esoticaegypt.com/rewards#'+r.token:''
+const link=r=>r.openOnly||r.sharedVoucher?'':(data.pool||r.sent&&r.source_branch)?'https://esoticaegypt.com/rewards#'+r.token:''
 const date=n=>n?new Date(n).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'}):''
-let data,page=0
+let data,page=0,scope='labor'
 async function call(action,params={}){
  try{
  const response=await fetch('/rewards/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...params})})
@@ -20,15 +20,54 @@ async function call(action,params={}){
  }catch(e){notify(e.message)}
 }
 const expired=r=>!r.opened&&(r.sent||r.visited)&&Date.now()>=Math.min((r.sent||r.visited)+604800000,Date.parse('2027-01-31T22:00:00Z'))
-const state=r=>r.shared?'رابط مشترك':!data.pool&&!r.source_branch?'بانتظار مطابقة الفرع':r.used?'تم الاستخدام':r.arrived?'حضر الفرع':r.confirmed?'حجز مؤكد':r.requested?'بانتظار رسالة واتساب والتأكيد':r.opened?'فتح الهدية':expired(r)?'انتهت المهلة':r.visited?'زار الموقع':r.sent?(data.pool?'مربوط برقم':'تم التفعيل'):data.pool?'متاح':'لم يُرسل'
+const state=r=>r.openOnly?'فتح ولم يحجز':r.shared?'رابط مشترك':!data.pool&&!r.source_branch?'بانتظار مطابقة الفرع':r.used?'تمت الاستفادة':r.arrived?'حضر الفرع':r.confirmed?'حجز مؤكد':r.requested?'بانتظار رسالة واتساب والتأكيد':r.opened?'فتح الهدية':expired(r)?'انتهت المهلة':r.visited?'زار الموقع':r.sent?(data.pool?'مربوط برقم':'تم التفعيل'):data.pool?'متاح':'لم يُرسل'
+const inScope=r=>!data.pool||scope==='all'||(scope==='labor'?r.sharedVoucher||r.openOnly:!r.shared&&!r.sharedVoucher&&!r.openOnly)
+function matches(r,k){
+ if(!k)return true
+ if(k==='pending')return data.pool?!assigned(r)&&!r.visited&&!r.shared:!r.sent
+ if(k==='free')return !assigned(r)&&!r.visited
+ if(k==='expired')return expired(r)
+ if(k==='booked')return r.requested&&!r.confirmed&&!r.used
+ if(k==='unbooked')return !r.shared&&r.opened&&!r.requested
+ if(k==='waitingVisit')return r.confirmed&&!r.arrived
+ if(k==='waitingUse')return r.arrived&&!r.used
+ if(k==='opened'||k==='visited')return !r.shared&&r[k]
+ return !!r[k]
+}
 function filtered(){
- const q=$('search').value.toLowerCase().trim(),k=$('filter').value
- return data.rows.filter(r=>(!q||[r.phone,r.name,r.client,r.customer_id,r.code,r.visit_day,r.make,r.model].join(' ').toLowerCase().includes(q))&&(!k||(k==='pending'?data.pool?!assigned(r)&&!r.visited&&!r.shared:!r.sent:k==='free'?!assigned(r)&&!r.visited:k==='expired'?expired(r):k==='booked'?r.requested&&!r.confirmed&&!r.used:r[k])))
+ const q=digits($('search').value).toLowerCase().trim(),k=$('filter').value
+ const found=data.rows.filter(r=>inScope(r)&&matches(r,k)&&(!q||[r.phone,r.name,r.client,r.customer_id,r.code,r.visit_day,r.make,r.model,r.car_year].join(' ').toLowerCase().includes(q)))
+ if(scope==='labor'&&data.pool)found.sort((a,b)=>(b.used||b.arrived||b.confirmed||b.requested||b.last_open||b.opened)-(a.used||a.arrived||a.confirmed||a.requested||a.last_open||a.opened))
+ return found
+}
+function choose(view,k=''){
+ scope=view;page=0;$('search').value='';$('filter').value=k;render()
+}
+for(const b of $('scope').querySelectorAll('button'))b.onclick=()=>choose(b.dataset.view)
+function funnel(){
+ $('flow').hidden=!data.pool
+ if(!data.pool){$('overview').open=true;return}
+ const rows=data.rows.filter(inScope)
+ for(const b of $('scope').querySelectorAll('button'))b.setAttribute('aria-pressed',String(scope===b.dataset.view))
+ $('steps').replaceChildren()
+ for(const [k,label] of [['',scope==='labor'?'كل أرقام الخصم':'كل السجلات'],['opened','فتح الهدية'],['unbooked','فتح ولم يحجز'],['requested','طلبات الحجز'],['booked','بانتظار واتساب'],['waitingVisit','مؤكد ولم يحضر'],['waitingUse','حضر ولم يستفد'],['used','تمت الاستفادة']]){
+  const button=document.createElement('button'),n=document.createElement('b')
+  button.textContent=label;n.textContent=rows.filter(r=>matches(r,k)).length;button.append(n)
+  button.setAttribute('aria-pressed',String($('filter').value===k))
+  button.onclick=()=>choose(scope,k)
+  $('steps').append(button)
+ }
+ $('flowNote').textContent=scope==='labor'?'صف لكل موبايل مسجّل على الرابط المشترك. الرقم يُدخله الزائر ولم يتم التحقق منه حتى مطابقة واتساب. الفتح القديم من غير حجز غير متاح.':'الروابط الفردية غير المربوطة تظهر برقم الدعوة حتى ربطها بالعميل. لنسخ رابط الخصم المشترك اختار كل الروابط والعملاء.'
+ if(scope==='labor'){
+  const shared=data.rows.find(x=>x.shared)
+  if(shared){const b=document.createElement('button');b.textContent='نسخ رابط الخصم المشترك';b.onclick=()=>copy(link(shared));$('flowNote').append('  ',b)}
+ }
 }
 function render(){
+ funnel()
  const all=data.rows
  $('stats').replaceChildren()
- for(const [key,name] of Object.entries({token:'السجلات',phone:'مرتبطة برقم',visited:'الزيارات',opened:'الهدايا المفتوحة',requested:'طلبات الحجز',arrived:'الحضور',confirmed:'مؤكدة',used:'المستخدمة'})){
+ for(const [key,name] of Object.entries({token:'الروابط وأكواد الحجز',phone:'مرتبطة برقم',visited:'الزيارات',opened:'الهدايا المفتوحة',requested:'طلبات الحجز',arrived:'الحضور',confirmed:'مؤكدة',used:'المستخدمة'})){
  const a=document.createElement('div'),b=document.createElement('b');b.textContent=all.filter(r=>r[key]&&(!data.pool||key==='token'||!r.shared)).length;a.append(name,b);$('stats').append(a)
  }
  $('gifts').textContent=data.locked?'لم تُفتح بعد   •   '+Object.entries(data.pool?{G:1,S:4,F:60}:{G:1,S:4,F:60,L:all.length-65}).map(([k,n])=>gifts[k]+' '+(n-all.filter(r=>r.tier===k&&r.opened).length)+' من '+n).join('   |   '):''
@@ -37,13 +76,20 @@ function render(){
  $('table').replaceChildren()
  for(const r of rows.slice(30*page,30*page+30)){
  const tr=$('table').insertRow(),token=r.token
- for(const value of [r.name||r.customer_id||'دعوة '+(all.indexOf(r)+1),r.phone||'—',r.customer_id?category(r.category):'—',state(r),r.tier?gifts[r.tier]+' • '+r.code:'—']){const cell=tr.insertCell();cell.style.cssText='white-space:normal;min-width:112px;overflow-wrap:anywhere';cell.textContent=value}
+ for(const value of [r.name||r.customer_id||'دعوة '+(all.indexOf(r)+1),r.phone||'—',r.customer_id?category(r.category):'—',state(r),r.tier?gifts[r.tier]+(r.code?' • '+r.code:''):'—']){const cell=tr.insertCell();cell.style.cssText='white-space:normal;min-width:112px;overflow-wrap:anywhere';cell.textContent=value}
  const details=tr.insertCell()
  details.style.cssText='white-space:pre-line;min-width:190px;overflow-wrap:anywhere'
  details.textContent=r.requested?[r.client,[r.make,r.model,r.car_year].join(' '),r.visit_day+' • '+r.visit_time,r.whatsapp_received?'استلام الرسالة وتأكيد الموعد '+date(r.whatsapp_received):'في انتظار التأكيد'].join('\n'):'—'
+ if(!r.requested)details.textContent=r.opened&&!r.shared?'لم يحجز':'—'
+ if(r.opened&&!r.shared)details.textContent+='\n'+(r.sharedVoucher&&!r.opens?'وقت التسجيل ':'أول فتح ')+date(r.opened)
+ if(r.opens)details.textContent+='\nمرات الفتح المسجّلة '+r.opens+(r.opens>1?' • آخر فتح '+date(r.last_open):'')
+ if(r.requested)details.textContent+='\nطلب الحجز '+date(r.requested)
+ if(r.client&&r.name&&r.name.trim()!==r.client.trim()){details.textContent+='\nراجع اختلاف اسم الحجز عن الكشف';details.className='flag'}
+ tr.cells[3].className=r.used?'paid':r.requested&&!r.confirmed?'flag':''
  if(r.arrived)details.textContent+='\nحضر '+date(r.arrived)
  if(r.used)details.textContent+='\nصرف '+date(r.used)
  const td=tr.insertCell()
+ if(r.openOnly){td.textContent='في انتظار طلب الحجز';continue}
  const button=(name,fn)=>{const b=document.createElement('button');b.textContent=name;b.onclick=fn;td.append(b)}
  if(!data.locked)button('استبعاد',()=>{if(confirm('استبعاد '+r.phone+'؟'))call('remove',{token})})
  else if(!data.pool&&!r.source_branch)continue
@@ -59,11 +105,11 @@ function render(){
  if(code&&confirm('استلمت الرسالة واتفقت مع العميل على موعد '+r.visit_day+' الساعة '+r.visit_time+'؟'))call('confirm',{token,phone,code})
  })
  if(data.pool&&r.confirmed&&!r.arrived)button('تسجيل الحضور',()=>{const phone=prompt('رقم الموبايل المسجّل'),code=phone&&prompt('كود الهدية');if(code&&confirm('تسجيل حضور العميل الآن؟'))call('arrive',{token,phone,code})})
- if(r.confirmed&&r.whatsapp_received&&!r.used&&(!data.pool||r.arrived))button('صرف الهدية',()=>{
+ if(r.confirmed&&r.whatsapp_received&&!r.used&&(!data.pool||r.arrived))button('تسجيل الاستفادة',()=>{
  const phone=prompt('أدخل رقم الموبايل المسجّل بعد التحقق من صاحب الدعوة')
  if(!phone)return
  const code=prompt('أدخل الكود المعروض على جهاز العميل')
- if(code&&confirm('تسجيل صرف الهدية نهائيًا؟'))call('redeem',{token,phone,code})
+ if(code&&confirm('تم تطبيق العرض فعليًا؟ تسجيل الاستفادة نهائي ولا يمكن تكراره.'))call('redeem',{token,phone,code})
  })
  }
  }
@@ -96,7 +142,7 @@ $('batch').onclick=()=>{
  if(confirm('بدء مهلة ٧ أيام لكل الدعوات غير المفعلة في نتائج البحث وعددها '+tokens.length+'؟ لن تُرسل رسائل تلقائية.')){ $('filter').value='';call('activate',{tokens}) }
 }
 $('export').onclick=()=>{
- const csv=[['number','phone','name','customer_id','link','status','gift','code','sent','visited','opened','requested','whatsapp_received','confirmed','used','branch','booking_name','make','model','year','day','time','arrived'],...filtered().map(r=>[data.rows.indexOf(r)+1,r.phone,r.name,r.customer_id,data.locked?link(r):'',state(r),gifts[r.tier],r.code,...[r.sent,r.visited,r.opened,r.requested,r.whatsapp_received,r.confirmed,r.used].map(date),r.customer_id?category(r.category):'',r.client,r.make,r.model,r.car_year,r.visit_day,r.visit_time,date(r.arrived)])].map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')
+ const csv=[['number','phone','name','customer_id','link','status','gift','code','sent','visited','opened','requested','whatsapp_received','confirmed','used','branch','booking_name','make','model','year','day','time','arrived','tracked_opens','last_open'],...filtered().map(r=>[data.rows.indexOf(r)+1,r.phone,r.name,r.customer_id,data.locked?link(r):'',state(r),gifts[r.tier],r.code,...[r.sent,r.visited,r.opened,r.requested,r.whatsapp_received,r.confirmed,r.used].map(date),r.customer_id?category(r.category):'',r.client,r.make,r.model,r.car_year,r.visit_day,r.visit_time,date(r.arrived),r.opens,date(r.last_open)])].map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.download='Esotica-Invitations.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
 }
 const category=n=>n===1?'المصانع فقط':n===2?'آخر تعامل بالمصانع':n===0?'فئة أخرى':'المصانع فقط'
@@ -109,11 +155,12 @@ async function lookup(){
  if(!q){el.textContent='اكتب رقم العميل أو الموبايل أو كود الهدية';return}
  function line(t){const p=document.createElement('p');p.textContent=t;el.append(p)}
  function describe(r){
-  line([r.code,gifts[r.tier],r.name||(r.shared?'رابط مشترك':'الرابط غير مربوط برقم'),r.phone,r.category?category(r.category):'',state(r)].filter(Boolean).join(' — '))
-  if(r.shared){line('عدد طلبات الخصم '+data.rows.filter(t=>t.sharedVoucher).length+' — ابحث برقم الموبايل أو كود الصرف لتفاصيل كل طلب.');$('search').value='';$('filter').value='sharedVoucher';page=0;render();return}
+  scope='all'
+  line([r.code||'',gifts[r.tier],r.name||(r.shared?'رابط مشترك':'الرابط غير مربوط برقم'),r.phone,r.category?category(r.category):'',state(r)].filter(Boolean).join(' — '))
+  if(r.shared){scope='labor';line('عدد طلبات الخصم '+data.rows.filter(t=>t.sharedVoucher).length+' — ابحث برقم الموبايل أو كود الصرف لتفاصيل كل طلب.');$('search').value='';$('filter').value='';page=0;render();return}
   line(r.requested?[r.client,r.make,r.model,r.car_year,'موعد الزيارة',r.visit_day,r.visit_time,'بتوقيت القاهرة'].join(' '):'لم يحجز')
   for(const [k,t] of Object.entries({sent:'ربط الدعوة',visited:'أول زيارة للرابط',opened:'فتح الهدية',requested:'طلب الحجز',confirmed:'تأكيد واتساب',arrived:'الحضور الفعلي',used:'صرف الهدية'}))if(r[k])line(t+' — '+date(r[k]))
-  $('search').value=r.code||r.phone;$('filter').value='';page=0;render()
+  $('search').value=r.openOnly?r.phone:r.code||r.phone;$('filter').value='';page=0;render()
  }
  const code=data.rows.find(r=>r.code&&(key(r.code)===key(q)||r.token===q.split('#').pop()))
  if(code)return describe(code)
@@ -127,7 +174,7 @@ async function lookup(){
   if(!d.found.length)return line('غير موجود في كشف الحملة. لا يمكن تأكيد الأهلية.')
   for(const p of d.found){
    line([p.name,'رقم العميل '+p.id,p.phone,category(p.category),p.last_branch?'آخر فرع '+p.last_branch:'',p.category?(p.reason?'يحتاج مراجعة قبل التفعيل':'مؤهل'):'غير مؤهل',p.reason].filter(Boolean).join(' — '))
-   const r=data.rows.find(t=>t.customer_id===p.id)
+   const r=data.rows.find(t=>t.customer_id===p.id&&!t.openOnly)||data.rows.find(t=>t.customer_id===p.id)
    if(r)describe(r);else if(!p.reason)line('لم يرتبط بدعوة أو حجز بعد.')
   }
  }catch(e){line(e.message)}
